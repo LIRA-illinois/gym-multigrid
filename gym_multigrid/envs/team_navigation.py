@@ -318,7 +318,8 @@ class TeamNavigationEnv(MultiGridEnv):
         self._include_all_goal_positions = bool(
             navigation_task_catalog
             and any(
-                navigation_task_catalog[transition].goal_assignment == "one_to_one"
+                navigation_task_catalog[transition].goal_assignment
+                in {"one_to_one", "shared_goal_set"}
                 or navigation_task_catalog[transition].has_multiple_goal_options
                 for transition in navigation_task_catalog
             )
@@ -513,7 +514,7 @@ class TeamNavigationEnv(MultiGridEnv):
         self.room_despawn_objects[to_state] = []
         self._active_navigation_goal_positions = task.goal_positions
         self._active_goal_assignment = task.goal_assignment
-        if task.goal_assignment == "one_to_one":
+        if task.goal_assignment in {"one_to_one", "shared_goal_set"}:
             for goal_position in task.goal_positions:
                 goal = Goal(self.world, color="dark_yellow")
                 self.place_object(goal, pos=goal_position)
@@ -537,6 +538,7 @@ class TeamNavigationEnv(MultiGridEnv):
                             self.world,
                             color="dark_yellow",
                             assigned_agent_index=agent.index,
+                            render_assigned_agent_index=False,
                         )
                         self.place_object(goal, pos=goal_position)
                         if hasattr(self, "init_grid"):
@@ -548,6 +550,7 @@ class TeamNavigationEnv(MultiGridEnv):
                         self.world,
                         color="dark_yellow",
                         assigned_agent_index=agent.index,
+                        render_assigned_agent_index=False,
                     )
                     self.place_object(goal, pos=goal_position)
                     if hasattr(self, "init_grid"):
@@ -639,6 +642,7 @@ class TeamNavigationEnv(MultiGridEnv):
                                     self.world,
                                     color="dark_yellow",
                                     assigned_agent_index=assigned_agent_idx,
+                                    render_assigned_agent_index=False,
                                 )
                                 self.place_object(obj, pos=(x, y))
                                 for agent in self.agents:
@@ -1489,7 +1493,7 @@ class TeamNavigationEnv(MultiGridEnv):
             x_offset = feature_col_width + agent_index * agent_col_width
             self._put_scaled_text(
                 img,
-                f"Agent {agent_index}",
+                "Agent",
                 (origin_x + x_offset + 5, origin_y + y_text),
                 scale,
                 header=True,

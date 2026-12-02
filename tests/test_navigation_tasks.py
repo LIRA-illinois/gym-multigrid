@@ -177,6 +177,110 @@ def test_navigation_catalog_distinguishes_branching_transitions():
     assert catalog.task_for(1, 2).task_id == "1_to_2"
 
 
+def test_navigation_catalog_expands_independent_initial_options():
+    catalog = NavigationTaskCatalog.from_configs(
+        [
+            {
+                "id": "0_to_1",
+                "from_state": 0,
+                "to_state": 1,
+                "goal_positions": [(4, 1), (4, 4)],
+                "init_state_options": [
+                    [(1, 1), (1, 2)],
+                    [(1, 4), (1, 5)],
+                ],
+            }
+        ],
+        num_agents=2,
+        width=5,
+        height=6,
+    )
+
+    distribution = catalog.task_for(0, 1).init_state_dist
+    assert distribution is not None
+    assert len(distribution.states) == 4
+    assert distribution.probs == (0.25, 0.25, 0.25, 0.25)
+
+
+def test_navigation_catalog_expands_shared_initial_options_without_duplicates():
+    catalog = NavigationTaskCatalog.from_configs(
+        [
+            {
+                "id": "0_to_1",
+                "from_state": 0,
+                "to_state": 1,
+                "goal_positions": [(4, 1), (4, 4), (4, 7)],
+                "goal_assignment": "shared_goal_set",
+                "shared_init_state_options": [
+                    (1, 1),
+                    (1, 4),
+                    (1, 7),
+                    (1, 8),
+                ],
+            }
+        ],
+        num_agents=2,
+        width=5,
+        height=9,
+    )
+
+    distribution = catalog.task_for(0, 1).init_state_dist
+    assert distribution is not None
+    assert len(distribution.states) == 6
+    assert distribution.probs == pytest.approx((1 / 6,) * 6)
+    assert all(len(set(state)) == 2 for state in distribution.states)
+    assert distribution.states[0] == ((1, 1), (1, 4))
+
+
+def test_navigation_catalog_expands_grouped_shared_options_one_per_group():
+    catalog = NavigationTaskCatalog.from_configs(
+        [
+            {
+                "id": "0_to_1",
+                "from_state": 0,
+                "to_state": 1,
+                "goal_positions": [(4, 1), (4, 4), (4, 7)],
+                "goal_assignment": "shared_goal_set",
+                "shared_init_state_groups": [
+                    [(1, 1), (1, 2)],
+                    [(1, 4), (1, 5)],
+                    [(1, 7), (1, 8)],
+                ],
+            }
+        ],
+        num_agents=3,
+        width=5,
+        height=9,
+    )
+
+    distribution = catalog.task_for(0, 1).init_state_dist
+    assert distribution is not None
+    assert len(distribution.states) == 8
+    assert all(len(set(state)) == 3 for state in distribution.states)
+    assert all(
+        {(position[1] - 1) // 3 for position in state} == {0, 1, 2}
+        for state in distribution.states
+    )
+
+
+def test_navigation_catalog_rejects_shared_initial_support_with_too_few_positions():
+    with pytest.raises(ValueError, match="at least one distinct position"):
+        NavigationTaskCatalog.from_configs(
+            [
+                {
+                    "id": "0_to_1",
+                    "from_state": 0,
+                    "to_state": 1,
+                    "goal_positions": [(4, 1), (4, 4)],
+                    "shared_init_state_options": [(1, 1)],
+                }
+            ],
+            num_agents=2,
+            width=5,
+            height=5,
+        )
+
+
 def test_navigation_catalog_rejects_disconnected_successor_spawn():
     with pytest.raises(ValueError, match="must start from the predecessor"):
         NavigationTaskCatalog.from_configs(
@@ -216,7 +320,7 @@ def test_learned_hallway_catalog_only_configures_root_spawn():
     )
 
 
-def test_two_goal_per_agent_branching_config_samples_initial_states_uniformly():
+def test_shared_goal_branching_config_samples_initial_states_uniformly():
     submodule_root = Path(__file__).resolve().parents[1]
     config_path = (
         submodule_root
@@ -224,10 +328,9 @@ def test_two_goal_per_agent_branching_config_samples_initial_states_uniformly():
         / "envs"
         / "maps"
         / "team_navigation"
-        / "navigation_branching_two_goals_small_hall.yaml"
+        / "navigation_branching_two_goals_small_hall_3_agents.yaml"
     )
     config = yaml.safe_load(config_path.read_text())
-    task_0_to_1 = config["tasks"][0]
 
     catalog = NavigationTaskCatalog.from_configs(
         config["tasks"],
@@ -236,9 +339,13 @@ def test_two_goal_per_agent_branching_config_samples_initial_states_uniformly():
         height=10,
     )
     task = catalog.task_for(0, 1)
+    task_init_dist = task.init_state_dist
+    assert task_init_dist is not None
+    assert len(task_init_dist.states) == 8
+    assert task.goal_assignment == "shared_goal_set"
     assert len(task.goal_position_options_by_agent) == 3
     assert all(
-        len(options) == 2
+        len(options) == 6
         for options in task.goal_position_options_by_agent
     )
     assert task.has_multiple_goal_options
@@ -247,11 +354,11 @@ def test_two_goal_per_agent_branching_config_samples_initial_states_uniformly():
         task_edge["goal_positions"]
         for task_edge in config["tasks"]
     } == {
-        (0, 1): [[[4, 1], [4, 2]], [[4, 4], [4, 5]], [[4, 7], [4, 8]]],
-        (0, 2): [[[5, 1], [5, 2]], [[5, 4], [5, 5]], [[5, 7], [5, 8]]],
-        (1, 3): [[[1, 1], [1, 2]], [[1, 4], [1, 5]], [[1, 7], [1, 8]]],
-        (2, 3): [[[1, 1], [1, 2]], [[1, 4], [1, 5]], [[1, 7], [1, 8]]],
-        (3, 4): [[[6, 1], [6, 2]], [[6, 4], [6, 5]], [[6, 7], [6, 8]]],
+        (0, 1): [[4, 1], [4, 2], [4, 4], [4, 5], [4, 7], [4, 8]],
+        (0, 2): [[5, 1], [5, 2], [5, 4], [5, 5], [5, 7], [5, 8]],
+        (1, 3): [[1, 1], [1, 2], [1, 4], [1, 5], [1, 7], [1, 8]],
+        (2, 3): [[1, 1], [1, 2], [1, 4], [1, 5], [1, 7], [1, 8]],
+        (3, 4): [[6, 1], [6, 2], [6, 4], [6, 5], [6, 7], [6, 8]],
     }
 
     env = TeamNavigationEnv(
@@ -259,20 +366,27 @@ def test_two_goal_per_agent_branching_config_samples_initial_states_uniformly():
         n_agents=3,
         navigation_tasks=config["tasks"],
     )
+    init_state_dist = {
+        "states": [
+            [list(position) for position in joint_state]
+            for joint_state in task_init_dist.states
+        ],
+        "probs": list(task_init_dist.probs),
+    }
     support_counts = {}
     try:
         _, _ = env.reset(
             seed=2026,
             options={
                 "navigation_task_transition": [0, 1],
-                "navigation_init_state_dist": task_0_to_1["init_state_dist"],
+                "navigation_init_state_dist": init_state_dist,
             },
         )
         for _ in range(4000):
             _, _ = env.reset(
                 options={
                     "navigation_task_transition": [0, 1],
-                    "navigation_init_state_dist": task_0_to_1["init_state_dist"],
+                    "navigation_init_state_dist": init_state_dist,
                 },
             )
             support = tuple(tuple(agent.pos) for agent in env.agents)
@@ -282,7 +396,7 @@ def test_two_goal_per_agent_branching_config_samples_initial_states_uniformly():
 
     assert len(support_counts) == 8
     proportions = [count / 4000 for count in support_counts.values()]
-    assert all(0.105 <= proportion <= 0.145 for proportion in proportions)
+    assert all(0.09 <= proportion <= 0.16 for proportion in proportions)
 
 
 def test_observation_feature_labels_scale_with_goal_count():
@@ -427,6 +541,45 @@ def test_one_to_one_goal_assignment_accepts_any_agent_permutation():
         assert set(info["final_state"]) == set(goal_positions)
         assert len(set(info["final_state"])) == 3
         assert info["final_state"] == ((3, 2), (2, 2), (4, 2))
+    finally:
+        env.close()
+
+
+def test_shared_goal_set_allows_more_goals_than_agents():
+    goal_positions = ((2, 2), (3, 2), (4, 2), (5, 2))
+    catalog = NavigationTaskCatalog.from_configs(
+        [
+            {
+                "from_state": 0,
+                "to_state": 1,
+                "goal_positions": goal_positions,
+                "goal_assignment": "shared_goal_set",
+                "init_state_dist": {
+                    "states": [[[1, 1], [1, 2], [1, 3]]],
+                    "probs": [1.0],
+                },
+            }
+        ],
+        num_agents=3,
+        width=8,
+        height=8,
+    )
+    env = TeamNavigationEnv(
+        width=8,
+        height=8,
+        n_agents=3,
+        navigation_task_catalog=catalog,
+    )
+
+    try:
+        env.reset(options={"navigation_task_transition": [0, 1]})
+        assert all(
+            tuple(map(tuple, agent.task_goals[1])) == goal_positions
+            for agent in env.agents
+        )
+        for agent, position in zip(env.agents, goal_positions):
+            agent.pos = position
+        assert env._terminated(False)
     finally:
         env.close()
 

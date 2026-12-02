@@ -1,5 +1,6 @@
 from abc import ABC
 from dataclasses import dataclass
+from itertools import combinations, product
 from typing import Any, Literal, TypeVar
 
 import numpy as np
@@ -8,6 +9,82 @@ from gym_multigrid.core.grid import Grid
 from gym_multigrid.core.object import AgentGoal, Door, Wall, WorldObj, Zone
 from gym_multigrid.core.world import World
 from gym_multigrid.typing_utils import Position
+
+
+def expand_independent_position_options(
+    options: list[list[list[int]]] | tuple[tuple[tuple[int, int], ...], ...],
+) -> tuple[tuple[tuple[int, int], ...], ...]:
+    """Expand per-agent position options into uniformly weighted joint states."""
+    normalized_options = tuple(
+        tuple(tuple(position) for position in agent_options)
+        for agent_options in options
+    )
+    if not normalized_options or any(
+        len(agent_options) == 0 for agent_options in normalized_options
+    ):
+        raise ValueError("Each agent must have at least one initial position option.")
+    return tuple(
+        tuple(position for position in joint_state)
+        for joint_state in product(*normalized_options)
+    )
+
+
+def expand_shared_position_options(
+    options: list[list[int]] | tuple[tuple[int, int], ...],
+    num_agents: int,
+) -> tuple[tuple[tuple[int, int], ...], ...]:
+    """Expand a common position support into exchangeable joint states."""
+    normalized_options = tuple(tuple(position) for position in options)
+    if num_agents <= 0:
+        raise ValueError("The number of agents must be positive.")
+    if not normalized_options:
+        raise ValueError("Shared initial-position options cannot be empty.")
+    if len(set(normalized_options)) != len(normalized_options):
+        raise ValueError("Shared initial-position options must be unique.")
+    if len(normalized_options) < num_agents:
+        raise ValueError(
+            "Shared initial-position options must contain at least one "
+            "distinct position per agent."
+        )
+    return tuple(
+        tuple(position for position in joint_state)
+        for joint_state in combinations(normalized_options, num_agents)
+    )
+
+
+def expand_grouped_shared_position_options(
+    groups: list[list[list[int]]] | tuple[tuple[tuple[int, int], ...], ...],
+    num_agents: int,
+) -> tuple[tuple[tuple[int, int], ...], ...]:
+    """Expand shared support while selecting at most one position per group."""
+    normalized_groups = tuple(
+        tuple(tuple(position) for position in group)
+        for group in groups
+    )
+    if not normalized_groups or any(not group for group in normalized_groups):
+        raise ValueError("Shared initial-position groups cannot be empty.")
+    if num_agents <= 0:
+        raise ValueError("The number of agents must be positive.")
+    if len(normalized_groups) < num_agents:
+        raise ValueError(
+            "Shared initial-position groups must contain at least one group "
+            "per agent."
+        )
+    all_positions = [
+        position
+        for group in normalized_groups
+        for position in group
+    ]
+    if len(set(all_positions)) != len(all_positions):
+        raise ValueError("Shared initial-position groups must be disjoint.")
+
+    states = []
+    for selected_groups in combinations(range(len(normalized_groups)), num_agents):
+        for selected_positions in product(
+            *(normalized_groups[index] for index in selected_groups)
+        ):
+            states.append(tuple(sorted(selected_positions)))
+    return tuple(states)
 
 
 @dataclass
@@ -54,7 +131,38 @@ class PositionDist:
     probs: tuple[float, ...]
 
     def __post_init__(self) -> None:
-        assert np.sum(self.probs) == 1
+        if not np.isclose(np.sum(self.probs), 1.0):
+            raise ValueError("Position distribution probabilities must sum to 1.")
+
+    @classmethod
+    def uniform_independent(
+        cls,
+        options: list[list[list[int]]] | tuple[tuple[tuple[int, int], ...], ...],
+    ) -> "PositionDist":
+        states = expand_independent_position_options(options)
+        probability = 1.0 / len(states)
+        return cls(states=states, probs=(probability,) * len(states))
+
+    @classmethod
+    def uniform_shared(
+        cls,
+        options: list[list[int]] | tuple[tuple[int, int], ...],
+        num_agents: int,
+    ) -> "PositionDist":
+        states = expand_shared_position_options(options, num_agents)
+        probability = 1.0 / len(states)
+        return cls(states=states, probs=(probability,) * len(states))
+
+    @classmethod
+    def uniform_grouped_shared(
+        cls,
+        groups: list[list[list[int]]]
+        | tuple[tuple[tuple[int, int], ...], ...],
+        num_agents: int,
+    ) -> "PositionDist":
+        states = expand_grouped_shared_position_options(groups, num_agents)
+        probability = 1.0 / len(states)
+        return cls(states=states, probs=(probability,) * len(states))
 
 
 @dataclass
@@ -91,7 +199,9 @@ class NavigationTaskData:
     goal_positions: tuple[Position, ...]
     init_state_dist: PositionDist | None
     task_id: str | None = None
-    goal_assignment: Literal["per_agent", "one_to_one"] = "per_agent"
+    goal_assignment: Literal[
+        "per_agent", "one_to_one", "shared_goal_set"
+    ] = "per_agent"
     goal_position_options_by_agent: tuple[tuple[Position, ...], ...] = ()
 
     @property
@@ -106,9 +216,20 @@ class NavigationTaskData:
         if len(set(self.goal_positions)) != len(self.goal_positions):
             raise ValueError("Navigation task goal positions must be unique.")
 
-        if self.goal_assignment not in {"per_agent", "one_to_one"}:
+        if self.goal_assignment not in {
+            "per_agent",
+            "one_to_one",
+            "shared_goal_set",
+        }:
             raise ValueError(
-                "Navigation task goal_assignment must be 'per_agent' or 'one_to_one'."
+                "Navigation task goal_assignment must be 'per_agent', "
+                "'one_to_one', or 'shared_goal_set'."
+            )
+        if self.goal_assignment == "one_to_one" and len(
+            self.goal_position_options_by_agent
+        ) not in {0, len(self.goal_positions)}:
+            raise ValueError(
+                "One-to-one navigation tasks cannot use per-agent goal options."
             )
 
         if self.init_state_dist is not None and len(self.init_state_dist.states) == 0:
@@ -214,6 +335,7 @@ class NavigationTaskCatalog:
                 config["from_state"] if "from_state" in config else to_state
             )
             raw_goal_positions = config["goal_positions"]
+            goal_assignment = config.get("goal_assignment", "per_agent")
             nested_goal_positions = bool(
                 raw_goal_positions
                 and isinstance(raw_goal_positions[0], (list, tuple))
@@ -236,14 +358,43 @@ class NavigationTaskCatalog:
                 goal_positions = tuple(
                     tuple(position) for position in raw_goal_positions
                 )
+                if goal_assignment == "shared_goal_set":
+                    goal_position_options_by_agent = ()
+                else:
+                    goal_position_options_by_agent = tuple(
+                        (position,) for position in goal_positions
+                    )
+            if goal_assignment == "shared_goal_set":
+                if nested_goal_positions:
+                    raise ValueError(
+                        f"Navigation task {from_state}->{to_state} with "
+                        "shared_goal_set must define a flat goal_positions list."
+                    )
                 goal_position_options_by_agent = tuple(
-                    (position,) for position in goal_positions
+                    goal_positions for _ in range(num_agents)
                 )
             spawn_config = config.get("init_state_dist")
+            spawn_options = config.get("init_state_options")
+            shared_spawn_options = config.get("shared_init_state_options")
+            grouped_shared_spawn_options = config.get("shared_init_state_groups")
+            configured_spawn_sources = sum(
+                source is not None
+                for source in (
+                    spawn_config,
+                    spawn_options,
+                    shared_spawn_options,
+                    grouped_shared_spawn_options,
+                )
+            )
+            if configured_spawn_sources > 1:
+                raise ValueError(
+                    f"Navigation task {from_state}->{to_state} cannot define "
+                    "multiple initial-state specifications."
+                )
             spawn_states = ()
-            if spawn_config is None:
+            if configured_spawn_sources == 0:
                 init_state_dist = None
-            else:
+            elif spawn_config is not None:
                 spawn_states = tuple(
                     tuple(tuple(position) for position in joint_state)
                     for joint_state in spawn_config["states"]
@@ -252,15 +403,41 @@ class NavigationTaskCatalog:
                     states=spawn_states,
                     probs=tuple(spawn_config["probs"]),
                 )
+            elif spawn_options is not None:
+                if len(spawn_options) != num_agents:
+                    raise ValueError(
+                        f"Navigation task {from_state}->{to_state} must define "
+                        "one initial-position option list per agent."
+                    )
+                init_state_dist = PositionDist.uniform_independent(spawn_options)
+            else:
+                if shared_spawn_options is not None:
+                    init_state_dist = PositionDist.uniform_shared(
+                        shared_spawn_options,
+                        num_agents,
+                    )
+                else:
+                    init_state_dist = PositionDist.uniform_grouped_shared(
+                        grouped_shared_spawn_options,
+                        num_agents,
+                    )
             task = NavigationTaskData(
                 from_state=from_state,
                 to_state=to_state,
                 goal_positions=goal_positions,
                 init_state_dist=init_state_dist,
                 task_id=config.get("id"),
-                goal_assignment=config.get("goal_assignment", "per_agent"),
+                goal_assignment=goal_assignment,
                 goal_position_options_by_agent=goal_position_options_by_agent,
             )
+            if (
+                task.goal_assignment == "one_to_one"
+                and len(goal_positions) != num_agents
+            ):
+                raise ValueError(
+                    f"Navigation task {from_state}->{to_state} with one-to-one "
+                    "goals must define exactly one goal position per agent."
+                )
             if nested_goal_positions:
                 if len(goal_position_options_by_agent) != num_agents:
                     raise ValueError(
@@ -273,7 +450,10 @@ class NavigationTaskCatalog:
                             f"Navigation task {from_state}->{to_state} must define "
                             "at least one goal position per agent."
                         )
-            elif len(goal_positions) != num_agents:
+            elif (
+                goal_assignment != "shared_goal_set"
+                and len(goal_positions) != num_agents
+            ):
                 raise ValueError(
                     f"Navigation task {from_state}->{to_state} must define exactly "
                     "one goal position per agent."

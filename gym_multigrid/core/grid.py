@@ -302,7 +302,18 @@ class Grid:
                 if hasattr(obj, "assigned_agent_index")
                 else ()
             )
-            key = key + obj.encode() + obj_index + assigned_agent_index
+            render_assigned_agent_index = (
+                (obj.render_assigned_agent_index,)
+                if hasattr(obj, "render_assigned_agent_index")
+                else ()
+            )
+            key = (
+                key
+                + obj.encode()
+                + obj_index
+                + assigned_agent_index
+                + render_assigned_agent_index
+            )
 
         if cell_location != 0:
             key = (key, (cell_location, np.array(selfish_boundary_color).tobytes()))

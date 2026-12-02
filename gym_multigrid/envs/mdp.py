@@ -185,15 +185,13 @@ class ProjectMDP(Env):
                 action = (chosen_next_state, 0.0)
 
                 self.successor_map[(curr_state, action)] = chosen_next_state
-                transition_probs.append(
-                    {
-                        "state": curr_state,
-                        "state_type": self._get_state_type(curr_state),
-                        "action": action,
-                        "next_state": chosen_next_state,
-                        "prob": 1.0,
-                    }
-                )
+                transition_probs.append({
+                    "state": curr_state,
+                    "state_type": self._get_state_type(curr_state),
+                    "action": action,
+                    "next_state": chosen_next_state,
+                    "prob": 1.0,
+                })
 
             else:
                 for budget in self.msg_budget_per_agent:
@@ -202,15 +200,13 @@ class ProjectMDP(Env):
                     next_states = [chosen_next_state, self.fail_state]
                     for next_state in next_states:
                         self.successor_map[(curr_state, action)] = chosen_next_state
-                        transition_probs.append(
-                            {
-                                "state": curr_state,
-                                "state_type": self._get_state_type(curr_state),
-                                "action": action,
-                                "next_state": next_state,
-                                "prob": None,
-                            }
-                        )
+                        transition_probs.append({
+                            "state": curr_state,
+                            "state_type": self._get_state_type(curr_state),
+                            "action": action,
+                            "next_state": next_state,
+                            "prob": None,
+                        })
 
         self._transition_probs = pd.DataFrame.from_records(transition_probs)
 
@@ -357,9 +353,10 @@ class ProjectMDP(Env):
         data["_success_rate"] = pd.to_numeric(
             data["test_task_completed_mean"], errors="coerce"
         )
-        if data["_success_rate"].isna().any() or (
-            (data["_success_rate"] < 0.0) | (data["_success_rate"] > 1.0)
-        ).any():
+        if (
+            data["_success_rate"].isna().any()
+            or ((data["_success_rate"] < 0.0) | (data["_success_rate"] > 1.0)).any()
+        ):
             raise ValueError(
                 "Low-level task success rates must be finite probabilities in [0, 1]."
             )
@@ -397,9 +394,7 @@ class ProjectMDP(Env):
             data = data.drop_duplicates(latest_group_columns, keep="last")
 
         if "test_n_episodes" in data.columns:
-            episode_counts = pd.to_numeric(
-                data["test_n_episodes"], errors="coerce"
-            )
+            episode_counts = pd.to_numeric(data["test_n_episodes"], errors="coerce")
             if episode_counts.isna().any() or (episode_counts <= 0).any():
                 raise ValueError(
                     "Every low-level evaluation row must have a positive "
@@ -410,13 +405,10 @@ class ProjectMDP(Env):
             data["_episode_count"] = 1.0
 
         success_rates: dict[tuple[int, int, float], float] = {}
-        for (edge, budget), rows in data.groupby(
-            ["_task_edge", "_budget"], sort=False
-        ):
+        for (edge, budget), rows in data.groupby(["_task_edge", "_budget"], sort=False):
             total_episodes = float(rows["_episode_count"].sum())
             success_rates[(edge[0], edge[1], budget)] = float(
-                (rows["_success_rate"] * rows["_episode_count"]).sum()
-                / total_episodes
+                (rows["_success_rate"] * rows["_episode_count"]).sum() / total_episodes
             )
 
         updated_transitions = self._transition_probs.copy(deep=True)
@@ -467,9 +459,7 @@ class ProjectMDP(Env):
         try:
             return int(value[0]), int(value[1])
         except (TypeError, ValueError) as error:
-            raise ValueError(
-                f"Invalid low-level evaluation task {value!r}."
-            ) from error
+            raise ValueError(f"Invalid low-level evaluation task {value!r}.") from error
 
     def get_env_info(self):
         """standard function to interface with EPyMARL training loop"""
@@ -510,24 +500,28 @@ class ProjectMDP(Env):
                 df_edge = self._transition_probs.loc[
                     (self._transition_probs.state == state)
                 ]
+                failure_outcome = False
 
                 for _, row in df_edge.iterrows():
-                    edge_action = tuple(row.action)
                     if row.next_state == self.fail_state:
-                        # Failure does not depend on which successor task was
-                        # selected. Show one failure edge per comms budget.
-                        edge_action = (self.fail_state, edge_action[1])
-                        if self.graph.has_edge(
-                            row.state,
-                            row.next_state,
-                            key=edge_action[1],
-                        ):
-                            continue
+                        failure_outcome |= row.state != self.fail_state
+                        continue
+                    if row.state == row.next_state and row.state in self.goal_states:
+                        continue
+                    edge_action = tuple(row.action)
                     self.graph.add_edge(
                         row.state,
                         row.next_state,
                         key=edge_action[1],
                         action=edge_action,
+                        edge_type="action",
+                    )
+                if failure_outcome:
+                    self.graph.add_edge(
+                        state,
+                        self.fail_state,
+                        key="failure",
+                        edge_type="failure",
                     )
 
             self.node_colors: list = []
@@ -552,21 +546,34 @@ class ProjectMDP(Env):
         # highlight chosen action
         edge_outline_colors: list = ["gray"] * len(self.graph.edges)
         edge_outline_widths: list = [self.edge_widths["normal"]] * len(self.graph.edges)
+        edge_styles = ["solid"] * len(self.graph.edges)
+        edge_data = list(self.graph.edges(keys=True, data=True))
+        for i, (_source, _target, _key, attrs) in enumerate(edge_data):
+            if attrs["edge_type"] == "failure":
+                edge_outline_colors[i] = ("red", 0.25)
+                edge_styles[i] = "dashed"
         if action is not None:
-            action_tuple = self._get_action_tuple(action)
-            for i, (*edge, attrs) in enumerate(self.graph.edges(keys=True, data=True)):
-                is_selected_action = attrs["action"] == action_tuple
-                is_selected_failure = (
-                    edge[1] == self.fail_state and attrs["action"][1] == action_tuple[1]
-                )
-                if edge[0] == self.agent.state and (
-                    is_selected_action or is_selected_failure
-                ):
-                    if edge[1] == self.fail_state:
-                        edge_outline_colors[i] = "red"
-                    else:
+            if "failure_from_state" in action:
+                failure_from_state = int(action["failure_from_state"])
+                for i, (source, target, _key, attrs) in enumerate(edge_data):
+                    if (
+                        attrs["edge_type"] == "failure"
+                        and source == failure_from_state
+                        and target == self.fail_state
+                    ):
+                        edge_outline_colors[i] = self.colors["red"]
+                        edge_outline_widths[i] = self.edge_widths["highlight"]
+                        edge_styles[i] = "solid"
+            else:
+                action_tuple = self._get_action_tuple(action)
+                for i, (source, _target, _key, attrs) in enumerate(edge_data):
+                    is_selected_action = (
+                        attrs["edge_type"] == "action"
+                        and attrs["action"] == action_tuple
+                    )
+                    if source == self.agent.state and is_selected_action:
                         edge_outline_colors[i] = "green"
-                    edge_outline_widths[i] = self.edge_widths["highlight"]
+                        edge_outline_widths[i] = self.edge_widths["highlight"]
 
         fig, ax = plt.subplots(figsize=img_shape, dpi=dpi)
 
@@ -579,6 +586,7 @@ class ProjectMDP(Env):
             node_outline_widths=node_outline_widths,
             edge_outline_colors=edge_outline_colors,
             edge_outline_widths=edge_outline_widths,
+            edge_styles=edge_styles,
         )
 
         img: NDArray = self._fig_to_array(fig)
@@ -594,30 +602,23 @@ class ProjectMDP(Env):
         node_outline_widths: list,
         edge_outline_colors: list,
         edge_outline_widths: list,
+        edge_styles: list,
     ):
-        """Draw the MDP with routed, individually curved edges.
-
-        The failure state is intentionally excluded from the layout graph. A
-        direct edge from every task state to a common failure state otherwise
-        makes Graphviz route long edges through the task graph.
-        """
+        """Draw task actions and failure outcomes with individually curved arrows."""
         layout_graph = nx.DiGraph()
         layout_graph.add_nodes_from(G.nodes)
         layout_graph.add_edges_from(
             (source, target)
             for source, target, _key, _attrs in G.edges(keys=True, data=True)
-            if target != self.fail_state
         )
 
-        # "dot" and Grankdir give nice left-to-right graphs for DAGs
+        # "dot" and Grankdir give nice left-to-right graphs for DAGs.
         pos = graphviz_layout(
             layout_graph,
             prog="dot",
             args="-Grankdir=LR -Gnodesep=2.0 -Granksep=2.2",
         )
 
-        # Center the failure sink inside the branching portion of this task
-        # graph. The post-goal tail (4 -> 5) remains to the right.
         task_positions = np.asarray(
             [pos[node] for node in layout_graph if node != self.fail_state],
             dtype=float,
@@ -626,34 +627,16 @@ class ProjectMDP(Env):
         x_max, y_max = task_positions.max(axis=0)
         x_span = max(x_max - x_min, 1.0)
         y_span = max(y_max - y_min, 1.0)
-        failure_anchor_states = [state for state in (0, 1, 2, 3) if state in pos]
-        if len(failure_anchor_states) < 2:
-            failure_anchor_states = [
-                state for state in layout_graph if state != self.fail_state
-            ]
-        failure_anchor_positions = np.asarray(
-            [pos[state] for state in failure_anchor_states],
-            dtype=float,
-        )
-        pos[self.fail_state] = tuple(failure_anchor_positions.mean(axis=0))
 
         edge_data = list(G.edges(keys=True, data=True))
         edge_groups: dict[tuple[int, int], list[tuple]] = {}
         for edge in edge_data:
             edge_groups.setdefault((edge[0], edge[1]), []).append(edge)
 
-        edge_curvatures: dict[tuple[int, int, int], float] = {}
+        edge_curvatures: dict[tuple[int, int, int | str], float] = {}
         for (source, target), edges in edge_groups.items():
             if source == target:
                 radii = [0.35] * len(edges)
-            elif target == self.fail_state:
-                # Failure arcs fan symmetrically into the central sink.
-                center = 0.0
-                spacing = 0.24
-                radii = [
-                    center + spacing * (index - (len(edges) - 1) / 2)
-                    for index in range(len(edges))
-                ]
             elif len(edges) == 1:
                 radii = [0.0]
             else:
@@ -665,6 +648,18 @@ class ProjectMDP(Env):
 
             for edge, radius in zip(edges, radii):
                 edge_curvatures[edge[:3]] = radius
+
+        failure_edges = [
+            edge
+            for edge in edge_data
+            if edge[1] == self.fail_state and edge[3]["edge_type"] == "failure"
+        ]
+        if len(failure_edges) > 1:
+            for edge, radius in zip(
+                failure_edges,
+                np.linspace(-0.4, 0.4, len(failure_edges)),
+            ):
+                edge_curvatures[edge[:3]] = float(radius)
 
         # draw nodes + labels
         nx.draw_networkx_nodes(
@@ -688,17 +683,21 @@ class ProjectMDP(Env):
                 edgelist=[edge],
                 edge_color=edge_outline_colors[edge_index],
                 width=edge_outline_widths[edge_index],
-                style="dashed" if target == self.fail_state else "solid",
+                style=edge_styles[edge_index],
                 connectionstyle=connectionstyle,
                 arrows=True,
                 arrowsize=14,
                 ax=ax,
             )
-            destination, budget = attrs[edge_label]
-            budget_text = (
-                f"{budget:g}" if isinstance(budget, (int, float)) else str(budget)
-            )
-            label = f"a=({destination}, {budget_text})"
+            is_failure_edge = attrs["edge_type"] == "failure"
+            if is_failure_edge:
+                label = ""
+            else:
+                destination, budget = attrs[edge_label]
+                budget_text = (
+                    f"{budget:g}" if isinstance(budget, (int, float)) else str(budget)
+                )
+                label = f"a=({destination}, {budget_text})"
             label_bbox = {
                 "facecolor": "white",
                 "edgecolor": "none",
@@ -707,8 +706,6 @@ class ProjectMDP(Env):
             }
             if source == target:
                 label_offset = 0.18 * y_span
-                if target == self.fail_state:
-                    label_offset *= -1
                 ax.text(
                     pos[source][0],
                     pos[source][1] + label_offset,
@@ -730,9 +727,9 @@ class ProjectMDP(Env):
                     pos,
                     {edge: label},
                     connectionstyle=connectionstyle,
-                    label_pos=label_pos,
-                    font_color="black",
-                    font_size=6,
+                    label_pos=0.2 if is_failure_edge else label_pos,
+                    font_color="red" if is_failure_edge else "black",
+                    font_size=7 if is_failure_edge else 6,
                     bbox=label_bbox,
                     ax=ax,
                 )
@@ -757,8 +754,6 @@ class ProjectMDP(Env):
                 markersize=10,
                 label="Project Failure",
             ),
-            # Circle((0, 0), radius=0.05, color=self.colors["yellow"], label="Project Success"),
-            # Circle((0, 0), radius=0.05, color=self.colors["red"], label="Project Failure"),
             Line2D(
                 [0],
                 [0],
@@ -771,7 +766,7 @@ class ProjectMDP(Env):
                 [0],
                 color="red",
                 lw=self.edge_widths["highlight"],
-                label="Task Failure",
+                label="Task Fail",
             ),
         ]
 

@@ -328,6 +328,7 @@ class Goal(WorldObj):
         color: str | None = None,
         absorbing: bool = False,
         assigned_agent_index: int | None = None,
+        render_assigned_agent_index: bool = True,
     ):
         if color is None and index is not None:
             super().__init__(
@@ -340,13 +341,14 @@ class Goal(WorldObj):
         self.index = index
         self.reward = reward
         self.assigned_agent_index = assigned_agent_index
+        self.render_assigned_agent_index = render_assigned_agent_index
 
     def can_overlap(self):
         return True
 
     def render(self, img: NDArray[np.uint8]):
         fill_coords(img, point_in_rect(0, 1, 0, 1), self.world.COLORS[self.color])
-        if self.assigned_agent_index is not None:
+        if self.assigned_agent_index is not None and self.render_assigned_agent_index:
             self._render_object_info(img, info=("assigned_agent_index",))
 
 
