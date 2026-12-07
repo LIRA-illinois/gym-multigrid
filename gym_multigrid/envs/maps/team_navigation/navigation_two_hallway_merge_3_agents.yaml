@@ -1,5 +1,5 @@
-# Five-task split/merge graph for three agents. The two hallway goals are
-# followed by a shared goal in the large room and the project goal on the right.
+# Five-task split/merge graph for three agents. The upper route narrows around
+# the central obstruction; the lower route has a one-shot hazard in every task.
 n_agents: 3
 exchangeable_agents: true
 
@@ -19,29 +19,28 @@ tasks:
     from_state: 0
     to_state: 1
     goal_assignment: shared_goal_set
+    failure_probability: &route_hazard_probability 0.1
+    failure_region: &lower_route_hazard
+      x: [4, 6]
+      y: [7, 11]
     goal_positions:
       - [7, 1]
       - [7, 2]
       - [7, 3]
-      - [7, 4]
-      - [7, 5]
     shared_init_state_options:
-      - [1, 1]
-      - [1, 2]
-      - [1, 3]
-      - [1, 4]
       - [1, 5]
+      - [2, 5]
       - [1, 6]
+      - [2, 6]
       - [1, 7]
-      - [1, 8]
-      - [1, 9]
-      - [1, 10]
-      - [1, 11]
+      - [2, 7]
 
   - id: start_to_lower_hallway
     from_state: 0
     to_state: 3
     goal_assignment: shared_goal_set
+    failure_probability: *route_hazard_probability
+    failure_region: *lower_route_hazard
     goal_positions:
       - [7, 7]
       - [7, 8]
@@ -49,22 +48,19 @@ tasks:
       - [7, 10]
       - [7, 11]
     shared_init_state_options:
-      - [1, 1]
-      - [1, 2]
-      - [1, 3]
-      - [1, 4]
       - [1, 5]
+      - [2, 5]
       - [1, 6]
+      - [2, 6]
       - [1, 7]
-      - [1, 8]
-      - [1, 9]
-      - [1, 10]
-      - [1, 11]
+      - [2, 7]
 
   - id: upper_hallway_to_phi2
     from_state: 1
     to_state: 2
     goal_assignment: shared_goal_set
+    failure_probability: *route_hazard_probability
+    failure_region: *lower_route_hazard
     goal_positions:
       - [9, 4]
       - [9, 5]
@@ -75,13 +71,13 @@ tasks:
       - [7, 1]
       - [7, 2]
       - [7, 3]
-      - [7, 4]
-      - [7, 5]
 
   - id: lower_hallway_to_phi2
     from_state: 3
     to_state: 2
     goal_assignment: shared_goal_set
+    failure_probability: *route_hazard_probability
+    failure_region: *lower_route_hazard
     goal_positions:
       - [9, 4]
       - [9, 5]
@@ -99,6 +95,8 @@ tasks:
     from_state: 2
     to_state: 4
     goal_assignment: shared_goal_set
+    failure_probability: *route_hazard_probability
+    failure_region: *lower_route_hazard
     goal_positions:
       - [12, 4]
       - [12, 5]

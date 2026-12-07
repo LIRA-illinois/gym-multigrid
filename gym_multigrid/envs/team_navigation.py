@@ -9,7 +9,7 @@ from warnings import warn
 import numpy as np
 import pandas as pd
 import yaml
-from cv2 import INTER_NEAREST, putText, resize
+from cv2 import INTER_NEAREST, putText, rectangle, resize
 from gymnasium import spaces
 from numpy.typing import NDArray
 
@@ -334,12 +334,24 @@ class TeamNavigationEnv(MultiGridEnv):
         )
         self._active_navigation_goal_positions: tuple[Position, ...] = ()
         self._active_goal_assignment = "per_agent"
+        self._include_navigation_failure_state = bool(
+            navigation_task_catalog
+            and any(
+                navigation_task_catalog[transition].failure_probability > 0.0
+                for transition in navigation_task_catalog
+            )
+        )
+        self._active_navigation_failure_probability = 0.0
+        self._active_navigation_failure_region: tuple[int, int, int, int] | None = None
+        self._active_navigation_failure_checked = False
+        self._navigation_failure_occurred = False
 
         # init agents
         agents = [
             LBFAgent(
                 world=self.world,
                 index=i,
+                show_index_level=False,
             )
             for i in range(self.num_agents)
         ]
@@ -514,6 +526,9 @@ class TeamNavigationEnv(MultiGridEnv):
         self.room_despawn_objects[to_state] = []
         self._active_navigation_goal_positions = task.goal_positions
         self._active_goal_assignment = task.goal_assignment
+        self._active_navigation_failure_probability = task.failure_probability
+        self._active_navigation_failure_region = task.failure_region
+        self._navigation_failure_occurred = False
         if task.goal_assignment in {"one_to_one", "shared_goal_set"}:
             for goal_position in task.goal_positions:
                 goal = Goal(self.world, color="dark_yellow")
@@ -803,6 +818,16 @@ class TeamNavigationEnv(MultiGridEnv):
     ) -> tuple[NDArray[np.int_], dict[str, Any]]:
         # despawn any agents from the previous episode
         self._reset_gym(seed=seed)
+        project_route_hazard_checked = (
+            options.get("project_route_hazard_checked", False)
+            if options is not None
+            else False
+        )
+        if not isinstance(project_route_hazard_checked, (bool, np.bool_)):
+            raise TypeError("project_route_hazard_checked must be a boolean.")
+        self._active_navigation_failure_checked = bool(
+            project_route_hazard_checked
+        )
 
         # used to render actions
         self._pre_step_actions: NDArray = np.full(self.num_agents, None)
@@ -915,11 +940,16 @@ class TeamNavigationEnv(MultiGridEnv):
         # move agents
         self._move_agents(next_positions)
 
+        route_hazard_triggered, navigation_failure = (
+            self._check_navigation_route_failure()
+        )
+        self._navigation_failure_occurred = navigation_failure
+
         # check if the task was completed
-        task_completed = self._update_task()
+        task_completed = False if navigation_failure else self._update_task()
 
         # check if the episode terminates for any reason
-        terminated = self._terminated(task_completed)
+        terminated = navigation_failure or self._terminated(task_completed)
 
         # truncated handled by TimeLimit wrapper
         truncated = False
@@ -938,7 +968,9 @@ class TeamNavigationEnv(MultiGridEnv):
         #     reward += self.reward_config.task_completed_bonus
 
         if self.goal_type == "simultaneous_arrival":
-            reward += self._simultaneous_arrival_reward(terminated)
+            reward += self._simultaneous_arrival_reward(
+                terminated and not navigation_failure
+            )
 
         # check if agents are detected, update rewards if they are
         # have it only be assigned to the agent that is
@@ -949,7 +981,11 @@ class TeamNavigationEnv(MultiGridEnv):
         agent_rewards = float(sum(a.reward for a in self.agents))
         reward += agent_rewards
 
-        info = self._get_info(task_completed=task_completed)
+        info = self._get_info(
+            task_completed=task_completed,
+            route_hazard_triggered=route_hazard_triggered,
+            navigation_failure=navigation_failure,
+        )
 
         self._t += 1
 
@@ -1105,6 +1141,26 @@ class TeamNavigationEnv(MultiGridEnv):
 
         return simultaneous_goal_reached
 
+    def _check_navigation_route_failure(self) -> tuple[bool, bool]:
+        """Draw the task's one-shot route hazard when the team enters its region."""
+        region = self._active_navigation_failure_region
+        if region is None or self._active_navigation_failure_checked:
+            return False, False
+
+        x_min, x_max, y_min, y_max = region
+        team_in_region = any(
+            x_min <= agent.pos[0] <= x_max and y_min <= agent.pos[1] <= y_max
+            for agent in self.agents
+        )
+        if not team_in_region:
+            return False, False
+
+        self._active_navigation_failure_checked = True
+        failed = (
+            self.np_random.random() < self._active_navigation_failure_probability
+        )
+        return True, bool(failed)
+
         # TODO figure out how you want to do this w/ possibly branching task graphs
         ## probably don't do this update in this method, but do it as part of the env's reset method or something, pass the current task into this env class from the outer wrapper
         # # move on to the next room if it exists
@@ -1160,7 +1216,12 @@ class TeamNavigationEnv(MultiGridEnv):
         # if self.num_rooms > 1:
         #     return task_completed and self.current_task == self.num_rooms
 
-    def _get_info(self, task_completed: bool = False) -> dict:
+    def _get_info(
+        self,
+        task_completed: bool = False,
+        route_hazard_triggered: bool = False,
+        navigation_failure: bool = False,
+    ) -> dict:
         # step info
         info = {}
 
@@ -1174,6 +1235,9 @@ class TeamNavigationEnv(MultiGridEnv):
         info["task_completed"] = task_completed
         info["navigation_task_state"] = self.active_task_state
         info["final_state"] = tuple(tuple(agent.pos) for agent in self.agents)
+        info["route_hazard_triggered"] = route_hazard_triggered
+        info["route_hazard_checked"] = self._active_navigation_failure_checked
+        info["navigation_failure"] = navigation_failure
 
         return info
 
@@ -1204,6 +1268,14 @@ class TeamNavigationEnv(MultiGridEnv):
                 raise NotImplementedError
 
         state = np.concatenate([state, self._delayed_agents.astype(np.float32)])
+        if self._include_navigation_failure_state:
+            state = np.concatenate((
+                state,
+                np.asarray(
+                    [self._active_navigation_failure_checked],
+                    dtype=np.float32,
+                ),
+            ))
 
         return state
 
@@ -1355,10 +1427,10 @@ class TeamNavigationEnv(MultiGridEnv):
     # rendering
     def render_grid(self):
         """Render the base environment grid without diagnostic panels."""
-        return super().render()
+        return self._render_navigation_failure_region(super().render())
 
     def render(self):
-        img = super().render()
+        img = self._render_navigation_failure_region(super().render())
         env_width = img.shape[1]
 
         # Render timestep, pre-step actions, and observations in one sidebar table.
@@ -1417,8 +1489,45 @@ class TeamNavigationEnv(MultiGridEnv):
             origin=(env_width * upscale_mult, 0),
             width=sidebar_width,
             scale=upscale_mult,
+            navigation_failure=self._navigation_failure_occurred,
         )
 
+        return img
+
+    def _render_navigation_failure_region(
+        self,
+        img: NDArray[np.uint8],
+    ) -> NDArray[np.uint8]:
+        """Tint the active route hazard in rendered frames without changing observations."""
+        region = self._active_navigation_failure_region
+        if region is None:
+            return img
+
+        x_min, x_max, y_min, y_max = region
+        red = np.array([228, 3, 3], dtype=np.uint16)
+        for y in range(y_min, y_max + 1):
+            for x in range(x_min, x_max + 1):
+                x_start = x * self.tile_size
+                y_start = y * self.tile_size
+                tile = img[
+                    y_start : y_start + self.tile_size,
+                    x_start : x_start + self.tile_size,
+                ]
+                interior = tile[2:-2, 2:-2]
+                interior[:] = ((interior.astype(np.uint16) * 4 + red) // 5).astype(
+                    np.uint8
+                )
+        if self._navigation_failure_occurred:
+            rectangle(
+                img,
+                (x_min * self.tile_size, y_min * self.tile_size),
+                (
+                    (x_max + 1) * self.tile_size - 1,
+                    (y_max + 1) * self.tile_size - 1,
+                ),
+                (255, 255, 255),
+                thickness=max(2, self.tile_size // 16),
+            )
         return img
 
     def _render_agent_observations(self, width: int) -> NDArray[np.uint8]:
@@ -1445,10 +1554,13 @@ class TeamNavigationEnv(MultiGridEnv):
         position: tuple[int, int],
         scale: int,
         header: bool = False,
+        color: tuple[int, int, int] | None = None,
     ) -> None:
         config = (HEADER_TEXT_CONFIG if header else RENDER_TEXT_CONFIG).copy()
         config["fontScale"] *= scale
         config["thickness"] = max(1, config["thickness"] * scale)
+        if color is not None:
+            config["color"] = color
         putText(
             img,
             text,
@@ -1462,6 +1574,7 @@ class TeamNavigationEnv(MultiGridEnv):
         origin: tuple[int, int],
         width: int,
         scale: int,
+        navigation_failure: bool = False,
     ) -> None:
         """Render observation text directly at the final image resolution."""
         observations = np.asarray(self.obs)
@@ -1478,6 +1591,15 @@ class TeamNavigationEnv(MultiGridEnv):
             scale,
             header=True,
         )
+        if navigation_failure:
+            self._put_scaled_text(
+                img,
+                "ROUTE FAILURE",
+                (origin_x + 5, origin_y + 2 * line_height),
+                scale,
+                header=True,
+                color=(255, 0, 0),
+            )
 
         y_text = 3 * line_height
         feature_col_width = max(5 * self.tile_size, width // 4)

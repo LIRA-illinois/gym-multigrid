@@ -550,11 +550,13 @@ class LBFAgent(Agent):
         init_pos: Optional[tuple[int, int]] = None,
         init_grid: Optional[Grid] = None,
         level: int = 1,
+        show_index_level: bool = True,
     ) -> None:
 
         self.init_pos = init_pos
         self.init_grid = init_grid
         self.level = level
+        self.show_index_level = show_index_level
 
         self.reward: float = 0.0
         self.t_first_hit_goal: int = -1
@@ -667,7 +669,8 @@ class LBFAgent(Agent):
             bg_color=self.bg_color,
         )
 
-        self._render_object_info(img, info=("index", "level"))
+        if self.show_index_level:
+            self._render_object_info(img, info=("index", "level"))
 
 
 class PolicyAgent(Agent):

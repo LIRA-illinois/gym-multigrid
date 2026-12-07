@@ -203,6 +203,8 @@ class NavigationTaskData:
         "per_agent", "one_to_one", "shared_goal_set"
     ] = "per_agent"
     goal_position_options_by_agent: tuple[tuple[Position, ...], ...] = ()
+    failure_probability: float = 0.0
+    failure_region: tuple[int, int, int, int] | None = None
 
     @property
     def state(self) -> int:
@@ -234,6 +236,20 @@ class NavigationTaskData:
 
         if self.init_state_dist is not None and len(self.init_state_dist.states) == 0:
             raise ValueError("A navigation task must define spawn positions.")
+
+        failure_probability = float(self.failure_probability)
+        if not np.isfinite(failure_probability) or not 0.0 <= failure_probability <= 1.0:
+            raise ValueError("Navigation task failure_probability must be in [0, 1].")
+        if failure_probability > 0.0 and self.failure_region is None:
+            raise ValueError(
+                "A navigation task with a nonzero failure_probability must define "
+                "a failure_region."
+            )
+        if self.failure_region is not None:
+            x_min, x_max, y_min, y_max = self.failure_region
+            if x_min > x_max or y_min > y_max:
+                raise ValueError("Navigation task failure_region bounds are invalid.")
+        object.__setattr__(self, "failure_probability", failure_probability)
 
     @property
     def has_multiple_goal_options(self) -> bool:
@@ -391,6 +407,48 @@ class NavigationTaskCatalog:
                     f"Navigation task {from_state}->{to_state} cannot define "
                     "multiple initial-state specifications."
                 )
+            raw_failure_region = config.get("failure_region")
+            failure_region = None
+            if raw_failure_region is not None:
+                if not isinstance(raw_failure_region, dict):
+                    raise TypeError(
+                        f"Navigation task {from_state}->{to_state} failure_region "
+                        "must define x and y bounds."
+                    )
+                x_bounds = raw_failure_region.get("x")
+                y_bounds = raw_failure_region.get("y")
+                if (
+                    not isinstance(x_bounds, (list, tuple))
+                    or len(x_bounds) != 2
+                    or not isinstance(y_bounds, (list, tuple))
+                    or len(y_bounds) != 2
+                ):
+                    raise ValueError(
+                        f"Navigation task {from_state}->{to_state} failure_region "
+                        "must provide two inclusive bounds for x and y."
+                    )
+                bounds = tuple(x_bounds) + tuple(y_bounds)
+                if any(
+                    not isinstance(value, int) or isinstance(value, bool)
+                    for value in bounds
+                ):
+                    raise TypeError("Navigation task failure_region bounds must be integers.")
+                failure_region = (
+                    int(x_bounds[0]),
+                    int(x_bounds[1]),
+                    int(y_bounds[0]),
+                    int(y_bounds[1]),
+                )
+                if (
+                    failure_region[0] < 0
+                    or failure_region[1] >= width
+                    or failure_region[2] < 0
+                    or failure_region[3] >= height
+                ):
+                    raise ValueError(
+                        f"Navigation task {from_state}->{to_state} failure_region "
+                        "must be within the environment bounds."
+                    )
             spawn_states = ()
             if configured_spawn_sources == 0:
                 init_state_dist = None
@@ -429,6 +487,8 @@ class NavigationTaskCatalog:
                 task_id=config.get("id"),
                 goal_assignment=goal_assignment,
                 goal_position_options_by_agent=goal_position_options_by_agent,
+                failure_probability=config.get("failure_probability", 0.0),
+                failure_region=failure_region,
             )
             if (
                 task.goal_assignment == "one_to_one"
