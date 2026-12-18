@@ -225,6 +225,8 @@ class TeamNavigationEnv(MultiGridEnv):
         is delayed on each step.
         """
         self._map_name = map_name or ""
+        self._near_goal_start = False
+        self._episode_delay_steps = 0
         self.hallway = "_hall" in self._map_name if hallway is None else hallway
 
         self.num_agents = n_agents
@@ -489,11 +491,16 @@ class TeamNavigationEnv(MultiGridEnv):
         from_state: int,
         to_state: int,
         init_state_dist: PositionDist | dict | None = None,
+        near_goal_start: bool | None = None,
     ) -> None:
         """Switch the active catalog task without resetting the episode clock."""
         if not self.navigation_task_catalog:
             raise RuntimeError("No state-keyed navigation task catalog is configured.")
         self.navigation_task_catalog.task_for(from_state, to_state)
+        if near_goal_start is not None:
+            if not isinstance(near_goal_start, (bool, np.bool_)):
+                raise TypeError("near_goal_start must be a boolean.")
+            self._near_goal_start = bool(near_goal_start)
 
         if isinstance(init_state_dist, dict):
             init_state_dist = PositionDist(
@@ -835,6 +842,12 @@ class TeamNavigationEnv(MultiGridEnv):
 
         self._t = 0
 
+        near_goal_start = options.get("near_goal_start", False) if options else False
+        if not isinstance(near_goal_start, (bool, np.bool_)):
+            raise TypeError("near_goal_start must be a boolean.")
+        self._near_goal_start = bool(near_goal_start)
+        self._episode_delay_steps = 0
+
         # current room / task
         self.current_task = 0
         self.active_task_state = 0
@@ -913,6 +926,12 @@ class TeamNavigationEnv(MultiGridEnv):
             Additional information about the environment.
         """
         terminated: bool = False
+        if any(
+            self._delayed_agents[agent.index]
+            and not agent.in_goal_set(self.current_task)
+            for agent in self.agents
+        ):
+            self._episode_delay_steps += 1
         for a in self.agents:
             a.reward = 0.0
 
@@ -1233,6 +1252,15 @@ class TeamNavigationEnv(MultiGridEnv):
 
         # TODO this doesn't quite work for the multi-task case, need to figure that out
         info["task_completed"] = task_completed
+        info["near_goal_start"] = int(self._near_goal_start)
+        info["near_goal_task_completed"] = int(
+            self._near_goal_start and task_completed
+        )
+        info["full_start_task_completed"] = int(
+            not self._near_goal_start and task_completed
+        )
+        info["episode_delay_steps"] = self._episode_delay_steps
+        info["episode_had_delay"] = int(self._episode_delay_steps > 0)
         info["navigation_task_state"] = self.active_task_state
         info["final_state"] = tuple(tuple(agent.pos) for agent in self.agents)
         info["route_hazard_triggered"] = route_hazard_triggered

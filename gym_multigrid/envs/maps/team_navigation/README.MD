@@ -40,8 +40,8 @@ successor-task spawn distributions.
 `3ga_2h_merge_project_goal` is a 3-agent shared-room layout with a common
 staging area on the left, two routes around the central wall, hallway-end goal
 sets, a shared goal set in the right room, and a project goal farther right.
-The upper route narrows around the obstruction; the lower route has an optional
-one-shot failure region. The five-task split/merge graph is
+The upper route narrows around the obstruction; the lower route has a one-cell
+one-shot failure strip at its entrance. The five-task split/merge graph is
 `navigation_two_hallway_merge_3_agents.yaml`.
 Use `map_name` set to `3ga_2h_merge_project_goal`, point `navigation_config`
 to that YAML, and keep `hallway: false` so agents can turn between routes.
@@ -53,7 +53,8 @@ and `y` bounds and a `failure_probability` in `[0, 1]`. On the first timestep
 that any agent occupies that region, the environment samples one team-level
 failure event; the check is not repeated during that task. The event is
 independent of communication capacity and terminates the option as a failure.
-The agents do not observe the hazard-check flag.
+The `hazard_checked` latch is included in the global state for centralized
+critics, but not in individual agent observations.
 
 ## High-level communication optimization
 

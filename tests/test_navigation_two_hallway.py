@@ -109,13 +109,88 @@ def test_three_agent_two_hallway_map_uses_three_upper_and_five_merge_goals():
         assert all(
             env.navigation_task_catalog[transition].failure_probability == 0.1
             and env.navigation_task_catalog[transition].failure_region
-            == (4, 6, 7, 11)
+            == (4, 4, 7, 11)
             for transition in env.navigation_task_catalog
         )
 
         env.reset(options={"navigation_task_transition": [0, 1]})
         assert env.detector_groups == {}
         assert env._delay_candidate_agents.sum() == 3
+    finally:
+        env.close()
+
+
+def test_near_goal_starts_produce_simultaneous_arrival_samples():
+    map_root = (
+        Path(__file__).parents[1]
+        / "gym_multigrid"
+        / "envs"
+        / "maps"
+        / "team_navigation"
+    )
+    task_config = yaml.safe_load(
+        (map_root / "navigation_two_hallway_merge_3_agents.yaml").read_text()
+    )
+    env = TeamNavigationEnv(
+        map_name="3ga_2h_merge_project_goal",
+        width=None,
+        height=None,
+        n_agents=3,
+        hallway=False,
+        goal_type="simultaneous_arrival",
+        reward_config={
+            "simultaneous_goal_reward_type": "per_step_arrival_group_size",
+        },
+        navigation_tasks=task_config["tasks"],
+        n_agents_delay=0,
+    )
+    actions_by_edge = {
+        (0, 1): [env.actions.RIGHT] * 3,
+        (1, 2): [env.actions.RIGHT] * 3,
+        (3, 2): [env.actions.RIGHT] * 3,
+        (2, 4): [env.actions.RIGHT] * 3,
+    }
+
+    try:
+        for task in task_config["tasks"]:
+            edge = (task["from_state"], task["to_state"])
+            near_goal_dist = task["near_goal_init_state_dist"]
+            _, reset_info = env.reset(
+                seed=1,
+                options={
+                    "navigation_task_transition": list(edge),
+                    "navigation_init_state_dist": near_goal_dist,
+                    "near_goal_start": True,
+                },
+            )
+            assert reset_info["near_goal_start"] == 1
+
+            if edge == (0, 3):
+                assert [tuple(agent.pos) for agent in env.agents] == [
+                    (6, 7),
+                    (6, 8),
+                    (6, 9),
+                ]
+                _, _, terminated, truncated, info = env.step(
+                    np.full(3, env.actions.STAY, dtype=int)
+                )
+                assert not terminated
+                assert not truncated
+                assert not info["route_hazard_checked"]
+                assert not info["route_hazard_triggered"]
+                assert not info["navigation_failure"]
+                continue
+
+            _, reward, terminated, truncated, info = env.step(
+                np.asarray(actions_by_edge[edge], dtype=int)
+            )
+
+            assert terminated
+            assert not truncated
+            assert reward == pytest.approx(1.0)
+            assert info["task_completed"]
+            assert info["near_goal_task_completed"] == 1
+            assert info["episode_delay_steps"] == 0
     finally:
         env.close()
 
@@ -156,18 +231,106 @@ def test_route_hazard_renders_red_for_every_task_without_changing_observations(
         full_image = env.render()
         grid_after_render = env.grid.encode()
 
-        hazard_pixel = image[9 * env.tile_size + 16, 5 * env.tile_size + 16]
+        hazard_pixel = image[9 * env.tile_size + 16, 4 * env.tile_size + 16]
         sidebar_width = max(12 * env.tile_size, env.num_agents * 2 * env.tile_size)
         upscale = full_image.shape[1] // (env.width * env.tile_size + sidebar_width)
         full_hazard_pixel = full_image[
             (9 * env.tile_size + 16) * upscale,
-            (5 * env.tile_size + 16) * upscale,
+            (4 * env.tile_size + 16) * upscale,
         ]
         assert hazard_pixel[0] > hazard_pixel[1] * 2
         assert hazard_pixel[0] > hazard_pixel[2] * 2
         assert full_hazard_pixel[0] > full_hazard_pixel[1] * 2
         assert full_hazard_pixel[0] > full_hazard_pixel[2] * 2
         np.testing.assert_array_equal(grid_before_render, grid_after_render)
+    finally:
+        env.close()
+
+
+def test_route_hazard_checked_stays_in_global_state_not_agent_observation(
+    monkeypatch,
+):
+    map_root = (
+        Path(__file__).parents[1]
+        / "gym_multigrid"
+        / "envs"
+        / "maps"
+        / "team_navigation"
+    )
+    task_config = yaml.safe_load(
+        (map_root / "navigation_two_hallway_merge_3_agents.yaml").read_text()
+    )
+    env = TeamNavigationEnv(
+        map_name="3ga_2h_merge_project_goal",
+        width=None,
+        height=None,
+        n_agents=3,
+        hallway=False,
+        navigation_tasks=task_config["tasks"],
+        n_agents_delay=0,
+        chosen_move_prob=1.0,
+    )
+
+    class NonFailingRandom:
+        def __init__(self, random_generator):
+            self.random_generator = random_generator
+
+        def random(self):
+            return 0.5
+
+        def __getattr__(self, name):
+            return getattr(self.random_generator, name)
+
+    try:
+        observations, _ = env.reset(
+            options={
+                "navigation_task_transition": [0, 3],
+                "navigation_init_state_dist": {
+                    "states": [[[3, 7], [3, 8], [3, 9]]],
+                    "probs": [1.0],
+                },
+            }
+        )
+        assert env.observation_space.shape == (3, 13)
+        assert observations.shape == env.observation_space.shape
+        assert "hazard_checked" not in env._observation_feature_labels(
+            observations.shape[1]
+        )
+
+        monkeypatch.setattr(
+            env, "np_random", NonFailingRandom(env.np_random)
+        )
+        observations, _, terminated, _, info = env.step(
+            np.full(3, int(env.actions.RIGHT), dtype=int)
+        )
+
+        assert not terminated
+        assert info["route_hazard_checked"]
+        assert not info["navigation_failure"]
+        assert observations.shape == (3, 13)
+        assert env.state[-1] == 1.0
+        np.testing.assert_array_equal(observations[:, -1], 0.0)
+
+        rendered_text = []
+        monkeypatch.setattr(
+            env,
+            "_put_scaled_text",
+            lambda image, text, *args, **kwargs: rendered_text.append(text),
+        )
+        env._render_agent_observations_text(
+            np.zeros((1, 1, 3), dtype=np.uint8),
+            origin=(0, 0),
+            width=20 * env.tile_size,
+            scale=1,
+        )
+        assert "hazard_checked" not in rendered_text
+
+        observations, _, _, _, info = env.step(
+            np.full(3, int(env.actions.STAY), dtype=int)
+        )
+        assert not info["route_hazard_triggered"]
+        assert env.state[-1] == 1.0
+        np.testing.assert_array_equal(observations[:, -1], 0.0)
     finally:
         env.close()
 
@@ -285,7 +448,7 @@ def test_route_failure_triggers_for_each_navigation_task(
         full_image = env.render()
         border_pixel = failure_grid[
             7 * env.tile_size,
-            5 * env.tile_size + env.tile_size // 2,
+            4 * env.tile_size + env.tile_size // 2,
         ]
         sidebar_width = max(12 * env.tile_size, env.num_agents * 2 * env.tile_size)
         upscale = full_image.shape[1] // (
@@ -349,7 +512,7 @@ def test_route_failure_triggers_when_only_one_agent_enters():
         )
 
         assert sum(
-            4 <= agent.pos[0] <= 6 and 7 <= agent.pos[1] <= 11
+            agent.pos[0] == 4 and 7 <= agent.pos[1] <= 11
             for agent in env.agents
         ) == 1
         assert terminated
@@ -402,7 +565,7 @@ def test_route_hazard_samples_once_for_simultaneous_team_entry(
                 "probs": [1.0],
             },
         })
-        for agent, position in zip(env.agents, [(4, 7), (5, 8), (6, 9)]):
+        for agent, position in zip(env.agents, [(4, 7), (4, 8), (4, 9)]):
             agent.pos = position
 
         rng = CountingRandom()

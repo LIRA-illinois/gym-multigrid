@@ -21,7 +21,7 @@ tasks:
     goal_assignment: shared_goal_set
     failure_probability: &route_hazard_probability 0.1
     failure_region: &lower_route_hazard
-      x: [4, 6]
+      x: [4, 4]
       y: [7, 11]
     goal_positions:
       - [7, 1]
@@ -34,6 +34,9 @@ tasks:
       - [2, 6]
       - [1, 7]
       - [2, 7]
+    near_goal_init_state_dist:
+      states: [[[6, 1], [6, 2], [6, 3]]]
+      probs: [1.0]
 
   - id: start_to_lower_hallway
     from_state: 0
@@ -54,6 +57,9 @@ tasks:
       - [2, 6]
       - [1, 7]
       - [2, 7]
+    near_goal_init_state_dist:
+      states: [[[6, 7], [6, 8], [6, 9]]]
+      probs: [1.0]
 
   - id: upper_hallway_to_phi2
     from_state: 1
@@ -71,6 +77,9 @@ tasks:
       - [7, 1]
       - [7, 2]
       - [7, 3]
+    near_goal_init_state_dist:
+      states: [[[8, 4], [8, 5], [8, 6]]]
+      probs: [1.0]
 
   - id: lower_hallway_to_phi2
     from_state: 3
@@ -90,6 +99,9 @@ tasks:
       - [7, 9]
       - [7, 10]
       - [7, 11]
+    near_goal_init_state_dist:
+      states: [[[8, 4], [8, 5], [8, 6]]]
+      probs: [1.0]
 
   - id: phi2_to_project_goal
     from_state: 2
@@ -109,3 +121,6 @@ tasks:
       - [9, 6]
       - [9, 7]
       - [9, 8]
+    near_goal_init_state_dist:
+      states: [[[11, 4], [11, 5], [11, 6]]]
+      probs: [1.0]

@@ -96,6 +96,29 @@ def test_team_delay_probability_targets_any_candidate_delay():
         env.close()
 
 
+def test_info_counts_team_delay_steps_applied_during_episode():
+    env = TeamNavigationEnv(
+        width=8,
+        height=8,
+        n_agents=3,
+        n_agents_delay=3,
+        team_delay_prob=1.0,
+    )
+
+    try:
+        _, reset_info = env.reset(seed=101)
+        assert reset_info["episode_delay_steps"] == 0
+
+        _, _, _, _, info = env.step(
+            np.full(3, int(env.actions.STAY), dtype=int)
+        )
+
+        assert info["episode_delay_steps"] == 1
+        assert info["near_goal_start"] == 0
+    finally:
+        env.close()
+
+
 def test_delay_status_changes_during_episode_and_is_subset_of_team():
     env = TeamNavigationEnv(
         width=8,
