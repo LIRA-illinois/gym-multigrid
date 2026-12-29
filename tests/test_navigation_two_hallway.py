@@ -120,6 +120,91 @@ def test_three_agent_two_hallway_map_uses_three_upper_and_five_merge_goals():
         env.close()
 
 
+@pytest.mark.parametrize("n_agents", [3, 5, 7])
+def test_wide_two_hallway_layout_supports_matched_team_sizes(n_agents):
+    map_root = (
+        Path(__file__).parents[1]
+        / "gym_multigrid"
+        / "envs"
+        / "maps"
+        / "team_navigation"
+    )
+    task_config = yaml.safe_load(
+        (
+            map_root
+            / f"navigation_two_hallway_merge_{n_agents}_agents_wide.yaml"
+        ).read_text()
+    )
+    env = TeamNavigationEnv(
+        map_name="2h_merge_project_goal_wide",
+        width=None,
+        height=None,
+        n_agents=n_agents,
+        hallway=False,
+        goal_type="simultaneous_arrival",
+        navigation_tasks=task_config["tasks"],
+        n_agents_delay=n_agents,
+        team_delay_prob=0.1,
+    )
+
+    try:
+        transitions = [(0, 1), (0, 3), (1, 2), (3, 2), (2, 4)]
+        assert task_config["n_agents"] == n_agents
+        assert env.field_map.shape == (23, 14)
+        assert [
+            (edge["from_state"], edge["to_state"])
+            for edge in task_config["mdp"]["transitions"]
+        ] == transitions
+        assert len(task_config["tasks"]) == len(transitions)
+
+        for transition in transitions:
+            task = env.navigation_task_catalog.task_for(*transition)
+            assert task.goal_assignment == "shared_goal_set"
+            assert len(task.goal_positions) == n_agents
+            assert len(set(task.goal_positions)) == n_agents
+            assert task.init_state_dist is not None
+            assert all(
+                len(state) == n_agents and len(set(state)) == n_agents
+                for state in task.init_state_dist.states
+            )
+            assert all(
+                pd.isna(env.field_map.iloc[y, x])
+                for x, y in task.goal_positions
+            )
+            assert all(
+                pd.isna(env.field_map.iloc[y, x])
+                for state in task.init_state_dist.states
+                for x, y in state
+            )
+            assert task.failure_probability == 0.1
+            assert task.failure_region == (4, 4, 15, 21)
+
+        env.reset(options={"navigation_task_transition": [0, 1]})
+        assert env._delay_candidate_agents.sum() == n_agents
+
+        for task_config_entry in task_config["tasks"]:
+            transition = [
+                task_config_entry["from_state"],
+                task_config_entry["to_state"],
+            ]
+            _, reset_info = env.reset(
+                seed=1,
+                options={
+                    "navigation_task_transition": transition,
+                    "navigation_init_state_dist": task_config_entry[
+                        "near_goal_init_state_dist"
+                    ],
+                    "near_goal_start": True,
+                },
+            )
+            agent_positions = [tuple(agent.pos) for agent in env.agents]
+            assert reset_info["near_goal_start"] == 1
+            assert len(agent_positions) == n_agents
+            assert len(set(agent_positions)) == n_agents
+    finally:
+        env.close()
+
+
 def test_near_goal_starts_produce_simultaneous_arrival_samples():
     map_root = (
         Path(__file__).parents[1]

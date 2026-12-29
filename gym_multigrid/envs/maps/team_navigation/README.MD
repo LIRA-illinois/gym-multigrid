@@ -48,6 +48,15 @@ to that YAML, and keep `hallway: false` so agents can turn between routes.
 Configure delays through the usual `n_agents_delay` and `team_delay_prob`
 environment arguments.
 
+For matched 3-, 5-, and 7-agent experiments, use the shared
+`2h_merge_project_goal_wide` map with
+`navigation_two_hallway_merge_{3,5,7}_agents_wide.yaml`. The room geometry is
+identical across team sizes: seven cells in each route around a central
+obstruction, seven merge/project-goal cells, and a lower-route failure strip.
+Each task catalog uses the same five-task split/merge graph and selects a
+symmetric set of goal cells sized for its team. Set `env_args.n_agents` to the
+same count as the task catalog and keep `hallway: false`.
+
 Navigation tasks may define an optional `failure_region` with inclusive `x`
 and `y` bounds and a `failure_probability` in `[0, 1]`. On the first timestep
 that any agent occupies that region, the environment samples one team-level
