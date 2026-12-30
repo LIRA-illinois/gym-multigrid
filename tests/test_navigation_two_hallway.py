@@ -1,3 +1,4 @@
+from math import comb
 from pathlib import Path
 
 import numpy as np
@@ -129,14 +130,19 @@ def test_wide_two_hallway_layout_supports_matched_team_sizes(n_agents):
         / "maps"
         / "team_navigation"
     )
-    task_config = yaml.safe_load(
-        (
-            map_root
-            / f"navigation_two_hallway_merge_{n_agents}_agents_wide.yaml"
-        ).read_text()
-    )
+    if n_agents == 5:
+        task_config_name = "navigation_two_hallway_merge_5_agents_wide_start.yaml"
+        map_name = "2h_merge_project_goal_5_agents_wide_start"
+    elif n_agents == 7:
+        task_config_name = "navigation_two_hallway_merge_7_agents_wide.yaml"
+        map_name = "2h_merge_project_goal_7_agents_large"
+    else:
+        task_config_name = "navigation_two_hallway_merge_3_agents_wide.yaml"
+        map_name = "2h_merge_project_goal_wide"
+    task_config = yaml.safe_load((map_root / task_config_name).read_text())
+    expected_shape = {3: (23, 14), 5: (23, 15), 7: (29, 20)}[n_agents]
     env = TeamNavigationEnv(
-        map_name="2h_merge_project_goal_wide",
+        map_name=map_name,
         width=None,
         height=None,
         n_agents=n_agents,
@@ -150,7 +156,18 @@ def test_wide_two_hallway_layout_supports_matched_team_sizes(n_agents):
     try:
         transitions = [(0, 1), (0, 3), (1, 2), (3, 2), (2, 4)]
         assert task_config["n_agents"] == n_agents
-        assert env.field_map.shape == (23, 14)
+        assert env.field_map.shape == expected_shape
+        if n_agents == 5:
+            wall_x, wall_rows = range(5, 8), range(8, 15)
+        elif n_agents == 7:
+            wall_x, wall_rows = range(7, 11), range(10, 19)
+        else:
+            wall_x, wall_rows = range(4, 7), range(8, 15)
+        assert all(
+            not pd.isna(env.field_map.iloc[y, x])
+            for y in wall_rows
+            for x in wall_x
+        )
         assert [
             (edge["from_state"], edge["to_state"])
             for edge in task_config["mdp"]["transitions"]
@@ -160,16 +177,51 @@ def test_wide_two_hallway_layout_supports_matched_team_sizes(n_agents):
         for transition in transitions:
             task = env.navigation_task_catalog.task_for(*transition)
             assert task.goal_assignment == "shared_goal_set"
-            assert len(task.goal_positions) == n_agents
-            assert len(set(task.goal_positions)) == n_agents
+            expected_goal_count = 9 if n_agents == 7 else 7
+            assert len(task.goal_positions) == expected_goal_count
+            assert len(set(task.goal_positions)) == expected_goal_count
+            if n_agents == 7:
+                goal_x, goal_rows = {
+                    (0, 1): (11, range(1, 10)),
+                    (0, 3): (11, range(19, 28)),
+                    (1, 2): (14, range(10, 19)),
+                    (3, 2): (14, range(10, 19)),
+                    (2, 4): (18, range(10, 19)),
+                }[transition]
+            elif n_agents == 5:
+                goal_x, goal_rows = {
+                    (0, 1): (8, range(1, 8)),
+                    (0, 3): (8, range(15, 22)),
+                    (1, 2): (10, range(8, 15)),
+                    (3, 2): (10, range(8, 15)),
+                    (2, 4): (13, range(8, 15)),
+                }[transition]
+            else:
+                goal_x, goal_rows = {
+                    (0, 1): (7, range(1, 8)),
+                    (0, 3): (7, range(15, 22)),
+                    (1, 2): (9, range(8, 15)),
+                    (3, 2): (9, range(8, 15)),
+                    (2, 4): (12, range(8, 15)),
+                }[transition]
+            assert task.goal_positions == tuple((goal_x, y) for y in goal_rows)
             assert task.init_state_dist is not None
+            task_config_entry = next(
+                item
+                for item in task_config["tasks"]
+                if (item["from_state"], item["to_state"]) == transition
+            )
+            expected_start_count = comb(
+                len(task_config_entry["shared_init_state_options"]),
+                n_agents,
+            )
+            assert len(task.init_state_dist.states) == expected_start_count
             assert all(
                 len(state) == n_agents and len(set(state)) == n_agents
                 for state in task.init_state_dist.states
             )
             assert all(
-                pd.isna(env.field_map.iloc[y, x])
-                for x, y in task.goal_positions
+                pd.isna(env.field_map.iloc[y, x]) for x, y in task.goal_positions
             )
             assert all(
                 pd.isna(env.field_map.iloc[y, x])
@@ -177,7 +229,23 @@ def test_wide_two_hallway_layout_supports_matched_team_sizes(n_agents):
                 for x, y in state
             )
             assert task.failure_probability == 0.1
-            assert task.failure_region == (4, 4, 15, 21)
+            expected_hazard = {
+                3: (4, 4, 15, 21),
+                5: (5, 5, 15, 21),
+                7: (7, 7, 19, 27),
+            }[n_agents]
+            assert task.failure_region == expected_hazard
+
+        expected_root_start_support = {
+            3: {(x, y) for x in (1, 2) for y in range(9, 13)},
+            5: {(x, y) for x in range(1, 5) for y in (10, 11)},
+            7: {(x, y) for x in range(1, 7) for y in (13, 14)},
+        }[n_agents]
+        assert all(
+            {tuple(position) for position in task["shared_init_state_options"]}
+            == expected_root_start_support
+            for task in task_config["tasks"][:2]
+        )
 
         env.reset(options={"navigation_task_transition": [0, 1]})
         assert env._delay_candidate_agents.sum() == n_agents
@@ -201,6 +269,14 @@ def test_wide_two_hallway_layout_supports_matched_team_sizes(n_agents):
             assert reset_info["near_goal_start"] == 1
             assert len(agent_positions) == n_agents
             assert len(set(agent_positions)) == n_agents
+            assert all(
+                min(
+                    abs(position[0] - goal[0]) + abs(position[1] - goal[1])
+                    for goal in task_config_entry["goal_positions"]
+                )
+                == 1
+                for position in agent_positions
+            )
     finally:
         env.close()
 
