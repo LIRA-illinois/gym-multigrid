@@ -1,0 +1,173 @@
+# Seven-agent split/merge graph with seven upper goals and a two-wide, seven-tall start.
+n_agents: 7
+exchangeable_agents: true
+
+mdp:
+  initial_state: 0
+  states: [0, 1, 2, 3, 4]
+  goal_states: [4]
+  transitions:
+    - { from_state: 0, to_state: 1 }
+    - { from_state: 0, to_state: 3 }
+    - { from_state: 1, to_state: 2 }
+    - { from_state: 3, to_state: 2 }
+    - { from_state: 2, to_state: 4 }
+
+tasks:
+  - id: start_to_upper_hallway
+    from_state: 0
+    to_state: 1
+    goal_assignment: shared_goal_set
+    failure_probability: &route_hazard_probability 0.1
+    failure_region: &lower_route_hazard
+      x: [7, 7]
+      y: [19, 27]
+    goal_positions:
+      - [9, 1]
+      - [9, 2]
+      - [9, 3]
+      - [9, 4]
+      - [9, 5]
+      - [9, 6]
+      - [9, 7]
+    shared_init_state_options:
+      - [1, 12]
+      - [2, 12]
+      - [1, 13]
+      - [2, 13]
+      - [1, 14]
+      - [2, 14]
+      - [1, 15]
+      - [2, 15]
+      - [1, 16]
+      - [2, 16]
+      - [1, 17]
+      - [2, 17]
+      - [1, 18]
+      - [2, 18]
+    near_goal_init_state_dist:
+      states: [[[8, 1], [8, 2], [8, 3], [8, 4], [8, 5], [8, 6], [8, 7]]]
+      probs: [1.0]
+
+  - id: start_to_lower_hallway
+    from_state: 0
+    to_state: 3
+    goal_assignment: shared_goal_set
+    failure_probability: *route_hazard_probability
+    failure_region: *lower_route_hazard
+    goal_positions:
+      - [10, 19]
+      - [10, 20]
+      - [10, 21]
+      - [10, 22]
+      - [10, 23]
+      - [10, 24]
+      - [10, 25]
+      - [10, 26]
+      - [10, 27]
+    shared_init_state_options:
+      - [1, 12]
+      - [2, 12]
+      - [1, 13]
+      - [2, 13]
+      - [1, 14]
+      - [2, 14]
+      - [1, 15]
+      - [2, 15]
+      - [1, 16]
+      - [2, 16]
+      - [1, 17]
+      - [2, 17]
+      - [1, 18]
+      - [2, 18]
+    near_goal_init_state_dist:
+      states: [[[9, 20], [9, 21], [9, 22], [9, 23], [9, 24], [9, 25], [9, 26]]]
+      probs: [1.0]
+
+  - id: upper_hallway_to_phi2
+    from_state: 1
+    to_state: 2
+    goal_assignment: shared_goal_set
+    failure_probability: *route_hazard_probability
+    failure_region: *lower_route_hazard
+    goal_positions:
+      - [12, 10]
+      - [12, 11]
+      - [12, 12]
+      - [12, 13]
+      - [12, 14]
+      - [12, 15]
+      - [12, 16]
+      - [12, 17]
+      - [12, 18]
+    shared_init_state_options:
+      - [9, 1]
+      - [9, 2]
+      - [9, 3]
+      - [9, 4]
+      - [9, 5]
+      - [9, 6]
+      - [9, 7]
+    near_goal_init_state_dist:
+      states: [[[11, 11], [11, 12], [11, 13], [11, 14], [11, 15], [11, 16], [11, 17]]]
+      probs: [1.0]
+
+  - id: lower_hallway_to_phi2
+    from_state: 3
+    to_state: 2
+    goal_assignment: shared_goal_set
+    failure_probability: *route_hazard_probability
+    failure_region: *lower_route_hazard
+    goal_positions:
+      - [12, 10]
+      - [12, 11]
+      - [12, 12]
+      - [12, 13]
+      - [12, 14]
+      - [12, 15]
+      - [12, 16]
+      - [12, 17]
+      - [12, 18]
+    shared_init_state_options:
+      - [10, 19]
+      - [10, 20]
+      - [10, 21]
+      - [10, 22]
+      - [10, 23]
+      - [10, 24]
+      - [10, 25]
+      - [10, 26]
+      - [10, 27]
+    near_goal_init_state_dist:
+      states: [[[11, 11], [11, 12], [11, 13], [11, 14], [11, 15], [11, 16], [11, 17]]]
+      probs: [1.0]
+
+  - id: phi2_to_project_goal
+    from_state: 2
+    to_state: 4
+    goal_assignment: shared_goal_set
+    failure_probability: *route_hazard_probability
+    failure_region: *lower_route_hazard
+    goal_positions:
+      - [15, 10]
+      - [15, 11]
+      - [15, 12]
+      - [15, 13]
+      - [15, 14]
+      - [15, 15]
+      - [15, 16]
+      - [15, 17]
+      - [15, 18]
+    shared_init_state_options:
+      - [12, 10]
+      - [12, 11]
+      - [12, 12]
+      - [12, 13]
+      - [12, 14]
+      - [12, 15]
+      - [12, 16]
+      - [12, 17]
+      - [12, 18]
+    near_goal_init_state_dist:
+      states: [[[14, 11], [14, 12], [14, 13], [14, 14], [14, 15], [14, 16], [14, 17]]]
+      probs: [1.0]

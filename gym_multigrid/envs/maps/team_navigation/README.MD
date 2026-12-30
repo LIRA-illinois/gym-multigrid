@@ -37,13 +37,13 @@ must still contain exactly one unique position per agent. Successful terminal
 states then retain the actual agent-to-position assignment for learned
 successor-task spawn distributions.
 
-`3ga_2h_merge_project_goal` is a 3-agent shared-room layout with a common
+`2h_merge_project_goal_3_agents` is a 3-agent shared-room layout with a common
 staging area on the left, two routes around the central wall, hallway-end goal
 sets, a shared goal set in the right room, and a project goal farther right.
 The upper route narrows around the obstruction; the lower route has a one-cell
 one-shot failure strip at its entrance. The five-task split/merge graph is
 `navigation_two_hallway_merge_3_agents.yaml`.
-Use `map_name` set to `3ga_2h_merge_project_goal`, point `navigation_config`
+Use `map_name` set to `2h_merge_project_goal_3_agents`, point `navigation_config`
 to that YAML, and keep `hallway: false` so agents can turn between routes.
 Configure delays through the usual `n_agents_delay` and `team_delay_prob`
 environment arguments.

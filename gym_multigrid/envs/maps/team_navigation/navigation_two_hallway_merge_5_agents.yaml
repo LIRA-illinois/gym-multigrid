@@ -1,6 +1,5 @@
-# Five-task split/merge graph for three agents. The upper goals are shifted
-# one cell left relative to navigation_two_hallway_merge_3_agents.yaml.
-n_agents: 3
+# Five-agent split/merge graph with five upper goals and a two-wide, five-tall start.
+n_agents: 5
 exchangeable_agents: true
 
 mdp:
@@ -21,21 +20,27 @@ tasks:
     goal_assignment: shared_goal_set
     failure_probability: &route_hazard_probability 0.1
     failure_region: &lower_route_hazard
-      x: [4, 4]
-      y: [7, 11]
+      x: [5, 5]
+      y: [15, 21]
     goal_positions:
-      - [6, 1]
-      - [6, 2]
-      - [6, 3]
+      - [7, 1]
+      - [7, 2]
+      - [7, 3]
+      - [7, 4]
+      - [7, 5]
     shared_init_state_options:
-      - [1, 5]
-      - [2, 5]
-      - [1, 6]
-      - [2, 6]
-      - [1, 7]
-      - [2, 7]
+      - [1, 10]
+      - [2, 10]
+      - [1, 11]
+      - [2, 11]
+      - [1, 12]
+      - [2, 12]
+      - [1, 13]
+      - [2, 13]
+      - [1, 14]
+      - [2, 14]
     near_goal_init_state_dist:
-      states: [[[5, 1], [5, 2], [5, 3]]]
+      states: [[[6, 1], [6, 2], [6, 3], [6, 4], [6, 5]]]
       probs: [1.0]
 
   - id: start_to_lower_hallway
@@ -45,20 +50,26 @@ tasks:
     failure_probability: *route_hazard_probability
     failure_region: *lower_route_hazard
     goal_positions:
-      - [7, 7]
-      - [7, 8]
-      - [7, 9]
-      - [7, 10]
-      - [7, 11]
+      - [8, 15]
+      - [8, 16]
+      - [8, 17]
+      - [8, 18]
+      - [8, 19]
+      - [8, 20]
+      - [8, 21]
     shared_init_state_options:
-      - [1, 5]
-      - [2, 5]
-      - [1, 6]
-      - [2, 6]
-      - [1, 7]
-      - [2, 7]
+      - [1, 10]
+      - [2, 10]
+      - [1, 11]
+      - [2, 11]
+      - [1, 12]
+      - [2, 12]
+      - [1, 13]
+      - [2, 13]
+      - [1, 14]
+      - [2, 14]
     near_goal_init_state_dist:
-      states: [[[6, 7], [6, 8], [6, 9]]]
+      states: [[[7, 15], [7, 16], [7, 17], [7, 18], [7, 19]]]
       probs: [1.0]
 
   - id: upper_hallway_to_phi2
@@ -68,17 +79,21 @@ tasks:
     failure_probability: *route_hazard_probability
     failure_region: *lower_route_hazard
     goal_positions:
-      - [9, 4]
-      - [9, 5]
-      - [9, 6]
-      - [9, 7]
-      - [9, 8]
+      - [10, 8]
+      - [10, 9]
+      - [10, 10]
+      - [10, 11]
+      - [10, 12]
+      - [10, 13]
+      - [10, 14]
     shared_init_state_options:
-      - [6, 1]
-      - [6, 2]
-      - [6, 3]
+      - [7, 1]
+      - [7, 2]
+      - [7, 3]
+      - [7, 4]
+      - [7, 5]
     near_goal_init_state_dist:
-      states: [[[8, 4], [8, 5], [8, 6]]]
+      states: [[[9, 9], [9, 10], [9, 11], [9, 12], [9, 13]]]
       probs: [1.0]
 
   - id: lower_hallway_to_phi2
@@ -88,19 +103,23 @@ tasks:
     failure_probability: *route_hazard_probability
     failure_region: *lower_route_hazard
     goal_positions:
-      - [9, 4]
-      - [9, 5]
-      - [9, 6]
-      - [9, 7]
-      - [9, 8]
+      - [10, 8]
+      - [10, 9]
+      - [10, 10]
+      - [10, 11]
+      - [10, 12]
+      - [10, 13]
+      - [10, 14]
     shared_init_state_options:
-      - [7, 7]
-      - [7, 8]
-      - [7, 9]
-      - [7, 10]
-      - [7, 11]
+      - [8, 15]
+      - [8, 16]
+      - [8, 17]
+      - [8, 18]
+      - [8, 19]
+      - [8, 20]
+      - [8, 21]
     near_goal_init_state_dist:
-      states: [[[8, 4], [8, 5], [8, 6]]]
+      states: [[[9, 9], [9, 10], [9, 11], [9, 12], [9, 13]]]
       probs: [1.0]
 
   - id: phi2_to_project_goal
@@ -110,17 +129,21 @@ tasks:
     failure_probability: *route_hazard_probability
     failure_region: *lower_route_hazard
     goal_positions:
-      - [12, 4]
-      - [12, 5]
-      - [12, 6]
-      - [12, 7]
-      - [12, 8]
+      - [13, 8]
+      - [13, 9]
+      - [13, 10]
+      - [13, 11]
+      - [13, 12]
+      - [13, 13]
+      - [13, 14]
     shared_init_state_options:
-      - [9, 4]
-      - [9, 5]
-      - [9, 6]
-      - [9, 7]
-      - [9, 8]
+      - [10, 8]
+      - [10, 9]
+      - [10, 10]
+      - [10, 11]
+      - [10, 12]
+      - [10, 13]
+      - [10, 14]
     near_goal_init_state_dist:
-      states: [[[11, 4], [11, 5], [11, 6]]]
+      states: [[[12, 9], [12, 10], [12, 11], [12, 12], [12, 13]]]
       probs: [1.0]

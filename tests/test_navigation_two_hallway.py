@@ -20,7 +20,7 @@ def test_three_agent_two_hallway_map_uses_three_upper_and_five_merge_goals():
         (map_root / "navigation_two_hallway_merge_3_agents.yaml").read_text()
     )
     env = TeamNavigationEnv(
-        map_name="3ga_2h_merge_project_goal",
+        map_name="2h_merge_project_goal_3_agents",
         width=None,
         height=None,
         n_agents=3,
@@ -46,7 +46,7 @@ def test_three_agent_two_hallway_map_uses_three_upper_and_five_merge_goals():
         ] == [(0, 1), (0, 3), (1, 2), (3, 2), (2, 4)]
         assert env.actions.UP is not None
         assert env.actions.DOWN is not None
-        assert upper_start.goal_positions == tuple((7, y) for y in range(1, 4))
+        assert upper_start.goal_positions == tuple((6, y) for y in range(1, 4))
         assert lower_start.goal_positions == tuple((7, y) for y in range(7, 12))
         assert (
             upper_merge.goal_positions
@@ -122,7 +122,7 @@ def test_three_agent_two_hallway_map_uses_three_upper_and_five_merge_goals():
 
 
 @pytest.mark.parametrize("n_agents", [3, 5, 7])
-def test_wide_two_hallway_layout_supports_matched_team_sizes(n_agents):
+def test_team_size_layouts_support_matched_task_graph(n_agents):
     map_root = (
         Path(__file__).parents[1]
         / "gym_multigrid"
@@ -131,16 +131,16 @@ def test_wide_two_hallway_layout_supports_matched_team_sizes(n_agents):
         / "team_navigation"
     )
     if n_agents == 5:
-        task_config_name = "navigation_two_hallway_merge_5_agents_wide_start.yaml"
-        map_name = "2h_merge_project_goal_5_agents_wide_start"
+        task_config_name = "navigation_two_hallway_merge_5_agents.yaml"
+        map_name = "2h_merge_project_goal_5_agents"
     elif n_agents == 7:
-        task_config_name = "navigation_two_hallway_merge_7_agents_wide.yaml"
+        task_config_name = "navigation_two_hallway_merge_7_agents.yaml"
         map_name = "2h_merge_project_goal_7_agents_large"
     else:
-        task_config_name = "navigation_two_hallway_merge_3_agents_wide.yaml"
-        map_name = "2h_merge_project_goal_wide"
+        task_config_name = "navigation_two_hallway_merge_3_agents.yaml"
+        map_name = "2h_merge_project_goal_3_agents"
     task_config = yaml.safe_load((map_root / task_config_name).read_text())
-    expected_shape = {3: (23, 14), 5: (23, 15), 7: (29, 20)}[n_agents]
+    expected_shape = {3: (13, 14), 5: (23, 15), 7: (29, 17)}[n_agents]
     env = TeamNavigationEnv(
         map_name=map_name,
         width=None,
@@ -157,12 +157,12 @@ def test_wide_two_hallway_layout_supports_matched_team_sizes(n_agents):
         transitions = [(0, 1), (0, 3), (1, 2), (3, 2), (2, 4)]
         assert task_config["n_agents"] == n_agents
         assert env.field_map.shape == expected_shape
-        if n_agents == 5:
-            wall_x, wall_rows = range(5, 8), range(8, 15)
+        if n_agents == 3:
+            wall_x, wall_rows = range(4, 7), range(4, 7)
+        elif n_agents == 5:
+            wall_x, wall_rows = range(5, 8), range(6, 15)
         elif n_agents == 7:
-            wall_x, wall_rows = range(7, 11), range(10, 19)
-        else:
-            wall_x, wall_rows = range(4, 7), range(8, 15)
+            wall_x, wall_rows = range(7, 10), range(8, 19)
         assert all(
             not pd.isna(env.field_map.iloc[y, x])
             for y in wall_rows
@@ -177,34 +177,34 @@ def test_wide_two_hallway_layout_supports_matched_team_sizes(n_agents):
         for transition in transitions:
             task = env.navigation_task_catalog.task_for(*transition)
             assert task.goal_assignment == "shared_goal_set"
-            expected_goal_count = 9 if n_agents == 7 else 7
-            assert len(task.goal_positions) == expected_goal_count
-            assert len(set(task.goal_positions)) == expected_goal_count
             if n_agents == 7:
                 goal_x, goal_rows = {
-                    (0, 1): (11, range(1, 10)),
-                    (0, 3): (11, range(19, 28)),
-                    (1, 2): (14, range(10, 19)),
-                    (3, 2): (14, range(10, 19)),
-                    (2, 4): (18, range(10, 19)),
+                    (0, 1): (9, range(1, 8)),
+                    (0, 3): (10, range(19, 28)),
+                    (1, 2): (12, range(10, 19)),
+                    (3, 2): (12, range(10, 19)),
+                    (2, 4): (15, range(10, 19)),
                 }[transition]
             elif n_agents == 5:
                 goal_x, goal_rows = {
-                    (0, 1): (8, range(1, 8)),
+                    (0, 1): (7, range(1, 6)),
                     (0, 3): (8, range(15, 22)),
                     (1, 2): (10, range(8, 15)),
                     (3, 2): (10, range(8, 15)),
                     (2, 4): (13, range(8, 15)),
                 }[transition]
+            elif transition == (0, 1):
+                goal_x, goal_rows = 6, range(1, 4)
+            elif transition == (0, 3):
+                goal_x, goal_rows = 7, range(7, 12)
+            elif transition in ((1, 2), (3, 2)):
+                goal_x, goal_rows = 9, range(4, 9)
             else:
-                goal_x, goal_rows = {
-                    (0, 1): (7, range(1, 8)),
-                    (0, 3): (7, range(15, 22)),
-                    (1, 2): (9, range(8, 15)),
-                    (3, 2): (9, range(8, 15)),
-                    (2, 4): (12, range(8, 15)),
-                }[transition]
-            assert task.goal_positions == tuple((goal_x, y) for y in goal_rows)
+                goal_x, goal_rows = 12, range(4, 9)
+            expected_goals = tuple((goal_x, y) for y in goal_rows)
+            assert len(task.goal_positions) == len(expected_goals)
+            assert len(set(task.goal_positions)) == len(expected_goals)
+            assert task.goal_positions == expected_goals
             assert task.init_state_dist is not None
             task_config_entry = next(
                 item
@@ -230,16 +230,16 @@ def test_wide_two_hallway_layout_supports_matched_team_sizes(n_agents):
             )
             assert task.failure_probability == 0.1
             expected_hazard = {
-                3: (4, 4, 15, 21),
+                3: (4, 4, 7, 11),
                 5: (5, 5, 15, 21),
                 7: (7, 7, 19, 27),
             }[n_agents]
             assert task.failure_region == expected_hazard
 
         expected_root_start_support = {
-            3: {(x, y) for x in (1, 2) for y in range(9, 13)},
-            5: {(x, y) for x in range(1, 5) for y in (10, 11)},
-            7: {(x, y) for x in range(1, 7) for y in (13, 14)},
+            3: {(x, y) for x in (1, 2) for y in range(5, 8)},
+            5: {(x, y) for x in (1, 2) for y in range(10, 15)},
+            7: {(x, y) for x in (1, 2) for y in range(12, 19)},
         }[n_agents]
         assert all(
             {tuple(position) for position in task["shared_init_state_options"]}
@@ -293,7 +293,7 @@ def test_near_goal_starts_produce_simultaneous_arrival_samples():
         (map_root / "navigation_two_hallway_merge_3_agents.yaml").read_text()
     )
     env = TeamNavigationEnv(
-        map_name="3ga_2h_merge_project_goal",
+        map_name="2h_merge_project_goal_3_agents",
         width=None,
         height=None,
         n_agents=3,
@@ -374,7 +374,7 @@ def test_route_hazard_renders_red_for_every_task_without_changing_observations(
         (map_root / "navigation_two_hallway_merge_3_agents.yaml").read_text()
     )
     env = TeamNavigationEnv(
-        map_name="3ga_2h_merge_project_goal",
+        map_name="2h_merge_project_goal_3_agents",
         width=None,
         height=None,
         n_agents=3,
@@ -422,7 +422,7 @@ def test_route_hazard_checked_stays_in_global_state_not_agent_observation(
         (map_root / "navigation_two_hallway_merge_3_agents.yaml").read_text()
     )
     env = TeamNavigationEnv(
-        map_name="3ga_2h_merge_project_goal",
+        map_name="2h_merge_project_goal_3_agents",
         width=None,
         height=None,
         n_agents=3,
@@ -508,7 +508,7 @@ def test_team_navigation_agents_render_without_lbf_labels():
         (map_root / "navigation_two_hallway_merge_3_agents.yaml").read_text()
     )
     env = TeamNavigationEnv(
-        map_name="3ga_2h_merge_project_goal",
+        map_name="2h_merge_project_goal_3_agents",
         width=None,
         height=None,
         n_agents=3,
@@ -568,7 +568,7 @@ def test_route_failure_triggers_for_each_navigation_task(
     )
     selected_task["failure_probability"] = failure_probability
     env = TeamNavigationEnv(
-        map_name="3ga_2h_merge_project_goal",
+        map_name="2h_merge_project_goal_3_agents",
         width=None,
         height=None,
         n_agents=3,
@@ -648,7 +648,7 @@ def test_route_failure_triggers_when_only_one_agent_enters():
     )
     lower_task["failure_probability"] = 1.0
     env = TeamNavigationEnv(
-        map_name="3ga_2h_merge_project_goal",
+        map_name="2h_merge_project_goal_3_agents",
         width=None,
         height=None,
         n_agents=3,
@@ -701,7 +701,7 @@ def test_route_hazard_samples_once_for_simultaneous_team_entry(
         (map_root / "navigation_two_hallway_merge_3_agents.yaml").read_text()
     )
     env = TeamNavigationEnv(
-        map_name="3ga_2h_merge_project_goal",
+        map_name="2h_merge_project_goal_3_agents",
         width=None,
         height=None,
         n_agents=3,
@@ -751,7 +751,7 @@ def test_route_hazard_latch_survives_task_switch_and_reset_options(monkeypatch):
         (map_root / "navigation_two_hallway_merge_3_agents.yaml").read_text()
     )
     env = TeamNavigationEnv(
-        map_name="3ga_2h_merge_project_goal",
+        map_name="2h_merge_project_goal_3_agents",
         width=None,
         height=None,
         n_agents=3,

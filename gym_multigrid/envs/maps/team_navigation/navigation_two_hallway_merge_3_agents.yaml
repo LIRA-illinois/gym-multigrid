@@ -1,5 +1,5 @@
-# Five-task split/merge graph for three agents. The upper route narrows around
-# the central obstruction; the lower route has a one-shot hazard in every task.
+# Three-agent split/merge graph with left-shifted upper goals. The lower route
+# has a one-shot hazard in every task.
 n_agents: 3
 exchangeable_agents: true
 
@@ -24,9 +24,9 @@ tasks:
       x: [4, 4]
       y: [7, 11]
     goal_positions:
-      - [7, 1]
-      - [7, 2]
-      - [7, 3]
+      - [6, 1]
+      - [6, 2]
+      - [6, 3]
     shared_init_state_options:
       - [1, 5]
       - [2, 5]
@@ -35,7 +35,7 @@ tasks:
       - [1, 7]
       - [2, 7]
     near_goal_init_state_dist:
-      states: [[[6, 1], [6, 2], [6, 3]]]
+      states: [[[5, 1], [5, 2], [5, 3]]]
       probs: [1.0]
 
   - id: start_to_lower_hallway
@@ -74,9 +74,9 @@ tasks:
       - [9, 7]
       - [9, 8]
     shared_init_state_options:
-      - [7, 1]
-      - [7, 2]
-      - [7, 3]
+      - [6, 1]
+      - [6, 2]
+      - [6, 3]
     near_goal_init_state_dist:
       states: [[[8, 4], [8, 5], [8, 6]]]
       probs: [1.0]
